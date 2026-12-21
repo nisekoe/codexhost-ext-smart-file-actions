@@ -1,0 +1,220 @@
+{
+  "manifestVersion": 2,
+  "id": "smart-file-actions",
+  "name": {
+    "zh-CN": "智能文件直开与路径复制",
+    "en": "Smart File Actions & Path Copy"
+  },
+  "version": "1.1.0",
+  "description": {
+    "zh-CN": "按文件类型自由定制点击行为（默认应用直开 / 定位到文件夹 / 侧栏预览），极简右键菜单（文件：打开或定位 / 复制路径 / 复制文件；网页：默认浏览器打开 / 复制链接），并在划选复制包含路径超链接的文字时自动展开完整本地路径。",
+    "en": "Customizable per-type click actions for chat file links (System Default / Reveal in Folder / Sidebar), a clean context menu (files: Open/Reveal, Copy Path, Copy File; web links: Open, Copy Link), and automatic path expansion on partial-selection copy."
+  },
+  "details": {
+    "zh-CN": "专为不喜欢右侧栏反复打断排版的桌面用户设计，同时保留全套可自由切换的分类规则供分享使用：\n- **按类型自由配置点击行为**：图片、音频、视频、文本/办公文档、HTML、可执行程序、批处理、安装包（APK 等）、脚本、代码/配置、3D 工程、压缩包、文件夹与网址均可独立选择「默认应用打开 / 定位到文件夹 / 原版侧栏预览」，并支持按后缀自定义覆盖（如 `.log=open, .md=reveal`）。\n- **极简互补右键菜单**：文件右键只留 3 项——自动与默认点击互补的「在默认应用中打开 / 定位到所在文件夹」、「复制路径」与「复制文件（写入系统文件剪贴板，可直接粘贴实体文件）」；网页右键只留「在默认浏览器打开」与「复制链接」。\n- **复制自动解析路径超链接**：划选正文时只要带上路径超链接里哪怕 1 个字，复制出来的纯文本会自动把完整本地路径解析进去（文件名直接展开为完整路径，中文描述则保留文字并附带完整路径）。\n- **脱离宿主进程作业组**：Windows 下启动 `.exe` / `.cmd` / `.bat` 与默认应用均脱离宿主进程树，重启客户端不误关已打开的程序。",
+    "en": "Designed for desktop users who prefer OS-native file handling over narrow sidebars, with fully customizable per-category rules for sharing:\n- **Per-category click routing**: Independently choose Open with Default App, Reveal in Folder, or Native Sidebar for 14 categories plus custom extension overrides.\n- **Minimal complementary context menu**: Files show 3 actions (Open vs Reveal, Copy Path, Copy File); web links show 2 actions (Open in Default Browser, Copy Link).\n- **Smart copy path expansion**: Selecting even a single character of a path hyperlink automatically expands the full local path into the copied plain text."
+  },
+  "author": "nisekoe",
+  "icon": "assets/icon.png",
+  "categories": [
+    "tools",
+    "workflow"
+  ],
+  "settingsSchema": [
+    {
+      "key": "cat_images",
+      "type": "select",
+      "label": { "zh-CN": "图片 (.png/.jpg/.webp/.svg...)", "en": "Images (.png/.jpg/.webp/.svg...)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_audio",
+      "type": "select",
+      "label": { "zh-CN": "音频 (.mp3/.wav/.flac/.m4a...)", "en": "Audio (.mp3/.wav/.flac/.m4a...)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_video",
+      "type": "select",
+      "label": { "zh-CN": "视频 (.mp4/.mov/.mkv/.webm...)", "en": "Video (.mp4/.mov/.mkv/.webm...)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_documents",
+      "type": "select",
+      "label": { "zh-CN": "文本与办公文档 (.txt/.md/.pdf/.docx/.xlsx...)", "en": "Text & Documents (.txt/.md/.pdf/.docx/.xlsx...)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_html",
+      "type": "select",
+      "label": { "zh-CN": "本地网页 (.html/.htm/.mhtml)", "en": "Local HTML (.html/.htm/.mhtml)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "系统默认浏览器打开", "en": "Open in Default Browser" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_executables",
+      "type": "select",
+      "label": { "zh-CN": "可执行程序与快捷方式 (.exe/.lnk/.url)", "en": "Executables & Shortcuts (.exe/.lnk/.url)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "直接启动", "en": "Launch Directly" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_batch",
+      "type": "select",
+      "label": { "zh-CN": "批处理与命令行 (.cmd/.bat)", "en": "Batch & Command Scripts (.cmd/.bat)" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "直接启动", "en": "Run Directly" } },
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_packages",
+      "type": "select",
+      "label": { "zh-CN": "安卓与软件安装包 (.apk/.aab/.ipa/.msi/.dmg...)", "en": "Installers & Packages (.apk/.aab/.ipa/.msi/.dmg...)" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "cat_scripts",
+      "type": "select",
+      "label": { "zh-CN": "Python 及其他脚本 (.py/.ps1/.vbs/.sh...)", "en": "Python & Other Scripts (.py/.ps1/.vbs/.sh...)" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "cat_code",
+      "type": "select",
+      "label": { "zh-CN": "代码 / 配置 / 日志 (.ts/.js/.rs/.json/.yaml/.log...)", "en": "Code, Config & Logs (.ts/.js/.rs/.json/.yaml/.log...)" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "cat_design3d",
+      "type": "select",
+      "label": { "zh-CN": "3D 与设计工程 (.blend/.psd/.fbx/.obj/.stl...)", "en": "3D & Design Projects (.blend/.psd/.fbx/.obj/.stl...)" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "cat_archives",
+      "type": "select",
+      "label": { "zh-CN": "压缩包与数据库/二进制 (.zip/.7z/.rar/.sqlite/.dll...)", "en": "Archives & Binaries (.zip/.7z/.rar/.sqlite/.dll...)" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "cat_folders",
+      "type": "select",
+      "label": { "zh-CN": "文件夹路径", "en": "Folders" },
+      "options": [
+        { "value": "open", "label": { "zh-CN": "资源管理器直接打开", "en": "Open in File Manager" } },
+        { "value": "reveal", "label": { "zh-CN": "在上一级目录定位", "en": "Reveal in Parent Folder" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏文件树", "en": "Native Sidebar File Tree" } }
+      ],
+      "default": "open"
+    },
+    {
+      "key": "cat_fallback",
+      "type": "select",
+      "label": { "zh-CN": "其他未知后缀文件", "en": "Other / Unknown Extensions" },
+      "options": [
+        { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
+        { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
+        { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
+      ],
+      "default": "reveal"
+    },
+    {
+      "key": "webLinksAction",
+      "type": "select",
+      "label": { "zh-CN": "普通网址 (http/https)", "en": "Web URLs (http/https)" },
+      "options": [
+        { "value": "browser", "label": { "zh-CN": "系统默认浏览器打开", "en": "Open in Default Browser" } },
+        { "value": "sidebar", "label": { "zh-CN": "跟随客户端默认（含侧栏）", "en": "Follow Host Default" } }
+      ],
+      "default": "browser"
+    },
+    {
+      "key": "copyExpandMode",
+      "type": "select",
+      "label": { "zh-CN": "复制选中文本时自动解析路径超链接", "en": "Auto-expand path hyperlinks on Copy" },
+      "description": {
+        "zh-CN": "只要选区沾到路径超链接里哪怕 1 个字，复制时就自动把完整本地路径解析出来。",
+        "en": "Selecting even a single character inside a path hyperlink automatically expands its full local path when copying."
+      },
+      "options": [
+        { "value": "smart", "label": { "zh-CN": "智能展开（文件名直替路径，中文描述括上路径）", "en": "Smart (filename -> path, label -> label (path))" } },
+        { "value": "path-only", "label": { "zh-CN": "一律直接替换为完整路径", "en": "Always replace with full path" } },
+        { "value": "off", "label": { "zh-CN": "关闭", "en": "Off" } }
+      ],
+      "default": "smart"
+    },
+    {
+      "key": "customRules",
+      "type": "string",
+      "label": { "zh-CN": "按后缀自定义覆盖规则（可选）", "en": "Custom extension overrides (optional)" },
+      "description": {
+        "zh-CN": "格式：.ext=open|reveal|sidebar，用逗号或换行分隔，优先级高于上方分类。例：.log=open, .md=reveal",
+        "en": "Format: .ext=open|reveal|sidebar, comma or newline separated. Overrides category defaults. Example: .log=open, .md=reveal"
+      },
+      "placeholder": { "zh-CN": ".log=open, .md=reveal", "en": ".log=open, .md=reveal" },
+      "default": ""
+    }
+  ],
+  "web": {
+    "apiVersion": 1,
+    "entry": "web/index.mjs",
+    "style": "web/style.css"
+  },
+  "backend": {
+    "apiVersion": 1,
+    "entry": "backend/index.mjs"
+  }
+}

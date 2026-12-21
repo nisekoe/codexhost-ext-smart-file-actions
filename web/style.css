@@ -1,0 +1,243 @@
+.sfa-overlay-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483000;
+}
+
+.sfa-menu-anchor {
+  position: fixed;
+  inline-size: 0;
+  block-size: 0;
+  pointer-events: none;
+}
+
+.sfa-context-menu {
+  margin: 0;
+  padding: 6px;
+  min-inline-size: 184px;
+  max-inline-size: 280px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.25));
+  background: var(--bg-elevated, var(--surface-elevated, #ffffff));
+  color: var(--text-primary, #1f2937);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+  pointer-events: auto;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.sfa-context-menu[popover] {
+  inset: auto;
+  position-area: block-end span-inline-end;
+  position-try: flip-inline, flip-block, flip-start;
+}
+
+.sfa-context-menu[popover]:not(:popover-open) {
+  display: none;
+}
+
+.sfa-menu-item {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.sfa-menu-item:hover,
+.sfa-menu-item:focus-visible {
+  background: var(--bg-hover, rgba(11, 105, 93, 0.12));
+  outline: none;
+}
+
+.sfa-menu-item[data-sfa-cmd="open"],
+.sfa-menu-item[data-sfa-cmd="reveal"],
+.sfa-menu-item[data-sfa-cmd="open-url"] {
+  font-weight: 600;
+}
+
+.sfa-toast {
+  position: fixed;
+  inset-block-end: 20px;
+  inset-inline-end: 24px;
+  max-inline-size: 360px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--bg-elevated, #1e293b);
+  color: var(--text-primary, #f8fafc);
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+
+.sfa-toast[data-tone="error"] {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+  background: #450a0a;
+}
+
+.sfa-copy-probe {
+  position: fixed;
+  inset-inline-start: -99999px;
+  inset-block-start: 0;
+  white-space: pre-wrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Settings Page */
+.sfa-settings-page {
+  padding: 16px 20px 32px;
+  max-inline-size: 860px;
+  color: var(--text-primary, inherit);
+}
+
+.sfa-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sfa-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sfa-header h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.sfa-subtitle {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.78;
+}
+
+.sfa-header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sfa-card {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.22));
+  background: var(--bg-surface, transparent);
+}
+
+.sfa-card legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sfa-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sfa-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.12));
+}
+
+.sfa-rule-row:last-child {
+  border-bottom: none;
+}
+
+.sfa-rule-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.sfa-rule-title {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.sfa-rule-exts {
+  font-size: 12px;
+  opacity: 0.68;
+  word-break: break-all;
+}
+
+.sfa-select {
+  flex-shrink: 0;
+  min-inline-size: 196px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.32));
+  background: var(--bg-input, var(--bg-elevated, transparent));
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.sfa-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.sfa-textarea {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.32));
+  background: var(--bg-input, var(--bg-elevated, transparent));
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  resize: vertical;
+}
+
+.sfa-btn {
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.32));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sfa-btn-primary {
+  background: #0b695d;
+  border-color: #0b695d;
+  color: #ffffff;
+  font-weight: 500;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sfa-context-menu {
+    background: var(--bg-elevated, #1e242b);
+    color: var(--text-primary, #e5e7eb);
+    border-color: var(--border-subtle, rgba(255, 255, 255, 0.14));
+  }
+}
