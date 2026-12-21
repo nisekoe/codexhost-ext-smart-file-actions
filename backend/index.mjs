@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_SETTINGS,
@@ -7,6 +8,7 @@ import {
   getLowerExtension,
   normalizeDisplayPath,
   normalizeSettings,
+  toFileHref,
 } from '../shared/rules.mjs';
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
@@ -68,6 +70,11 @@ function encodePowerShell(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
 
+function cmdExe() {
+  const root = process.env.SystemRoot || 'C:\\Windows';
+  return path.win32.join(root, 'System32', 'cmd.exe');
+}
+
 function explorerExe() {
   const root = process.env.SystemRoot || 'C:\\Windows';
   return path.win32.join(root, 'explorer.exe');
@@ -83,6 +90,9 @@ async function resolveTargetPath(rawPath, cwd) {
     throw new Error('无效的本地路径');
   }
   let candidate = normalizeDisplayPath(rawPath, process.platform === 'win32');
+  if (candidate.startsWith('~/') || candidate.startsWith('~\\')) {
+    candidate = path.join(os.homedir(), candidate.slice(2));
+  }
   if (!path.isAbsolute(candidate)) {
     if (typeof cwd === 'string' && cwd.trim() && path.isAbsolute(cwd.trim())) {
       candidate = path.resolve(cwd.trim(), candidate);
@@ -302,7 +312,7 @@ async function openTargetNative(target, isDir, action) {
       const workDir = path.win32.dirname(target);
       const cmdLine =
         ext === '.cmd' || ext === '.bat'
-          ? `cmd.exe /c ""${target}""`
+          ? `"${cmdExe()}" /d /c ""${target}""`
           : `"${target}"`;
       await launchWindowsAndFocus({
         mode: 'wmi',
@@ -357,7 +367,7 @@ async function copyFileNative(target) {
     return;
   }
 
-  const uri = `file://${encodeURI(target)}\n`;
+  const uri = `${toFileHref(target)}\n`;
   await execFileAsync('sh', ['-c', 'command -v wl-copy >/dev/null && printf %s "$1" | wl-copy -t text/uri-list || printf %s "$1" | xclip -selection clipboard -t text/uri-list', '_', uri], 6000);
 }
 
@@ -369,7 +379,7 @@ async function openUrlNative(rawUrl) {
   if (!ALLOWED_URL_SCHEMES.has(parsed.protocol)) {
     throw new Error(`不支持的链接协议: ${parsed.protocol}`);
   }
-  const href = parsed.href;
+  const href = parsed.href.replaceAll('"', '%22');
   if (process.platform === 'win32') {
     await launchWindowsAndFocus({ mode: 'explorer', target: href, hints: [] });
   } else if (process.platform === 'darwin') {

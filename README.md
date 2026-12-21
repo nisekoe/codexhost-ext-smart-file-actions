@@ -26,7 +26,7 @@ A zero-dependency CodexHost Host Extension v2 plugin that puts **you** in contro
 ## Install
 
 - **From Marketplace**: Search `Smart File Actions & Path Copy` in CodexHost **Settings -> Extensions**.
-- **From Release ZIP**: Download `smart-file-actions-v1.1.0.zip` from Releases and install via **Settings -> Extensions -> Install Extension**.
+- **From Release ZIP**: Download `smart-file-actions-v1.1.1.zip` from Releases and install via **Settings -> Extensions -> Install Extension**.
 - **From Local Directory**: Clone this repository and install via **Settings -> Extensions -> Install Local Extension**.
 
 ## Test

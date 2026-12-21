@@ -138,4 +138,12 @@ test('copy expansion Scheme A (smart) & Scheme B (path-only) & file URL parsing'
   // Round-trip display path & file href
   assert.equal(normalizeDisplayPath('/c:/workspace/a.txt'), 'C:\\workspace\\a.txt');
   assert.equal(toFileHref('C:\\workspace\\a b.txt'), 'file:///C:/workspace/a%20b.txt');
+  assert.equal(
+    parseFileHref(toFileHref('C:\\workspace\\50%完成.pdf'))?.path,
+    'C:\\workspace\\50%完成.pdf',
+  );
+  assert.equal(
+    parseFileHref(toFileHref('/tmp/what?.txt'))?.path,
+    '/tmp/what?.txt',
+  );
 });

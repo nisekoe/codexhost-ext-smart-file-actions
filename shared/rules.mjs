@@ -262,7 +262,11 @@ export function toFileHref(rawPath) {
   const norm = normalizeDisplayPath(rawPath, false).replace(/\\/gu, '/');
   if (!norm) return '';
   const prefixed = /^[A-Za-z]:\//u.test(norm) ? `/${norm}` : norm.startsWith('/') ? norm : `/${norm}`;
-  return `file://${encodeURI(prefixed).replace(/#/gu, '%23')}`;
+  const encoded = prefixed
+    .split('/')
+    .map((seg, idx) => (idx === 1 && /^[A-Za-z]:$/u.test(seg) ? seg : encodeURIComponent(seg)))
+    .join('/');
+  return `file://${encoded}`;
 }
 
 export function parseFileHref(href) {
