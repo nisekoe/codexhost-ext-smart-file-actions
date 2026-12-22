@@ -12,6 +12,7 @@ import {
   toFileHref,
 } from '../shared/rules.mjs';
 import { activate as activateBackend, buildWindowsLaunchScript } from '../backend/index.mjs';
+import { findInteractiveTarget } from '../web/index.mjs';
 
 test('default routing matches user checklist across all categories', () => {
   const s = DEFAULT_SETTINGS;
@@ -89,7 +90,7 @@ test('right-click context menu has exact 3 complementary items for files', () =>
 
   // Executable overridden to reveal -> primary menu says 直接启动
   const exeRevealSettings = normalizeSettings({ cat_executables: 'reveal' });
-  const exeMenu = buildFileContextMenuItems('C:\\workspace\\demo.exe', false, exeRevealSettings, 'zh');
+  const exeMenu = buildFileContextMenuItems('C:\\workspace\\app\\demo.exe', false, exeRevealSettings, 'zh');
   assert.equal(exeMenu[0].id, 'open');
   assert.equal(exeMenu[0].label, '直接启动');
 
@@ -191,14 +192,14 @@ test('backend returns structured failure results instead of throwing for missing
 test('Windows launch script uses native Shell APIs, caches helper DLL, and honors foregroundGranted', () => {
   const revealScript = buildWindowsLaunchScript({
     mode: 'reveal',
-    target: 'C:\\workspace\\packages\\host-runtime\\src\\index.ts',
-    expectedFolder: 'C:\\workspace\\packages\\host-runtime\\src',
+    target: 'C:\\workspace\\repo\\packages\\host-runtime\\src\\index.ts',
+    expectedFolder: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
     hints: ['src'],
     foregroundGranted: true,
     helperDllPath: 'C:\\data\\SfaWin32-test.dll',
   });
   assert.match(revealScript, /SHOpenFolderAndSelectItems/);
-  assert.match(revealScript, /RevealItem\('C:\\workspace\\packages\\host-runtime\\src\\index\.ts'\)/);
+  assert.match(revealScript, /RevealItem\('C:\\workspace\\repo\\packages\\host-runtime\\src\\index\.ts'\)/);
   assert.match(revealScript, /Add-Type -Path \$dllPath/);
   assert.match(revealScript, /\$promoteMinMs = 450/);
   assert.doesNotMatch(revealScript, /SwitchToThisWindow/);
@@ -206,12 +207,12 @@ test('Windows launch script uses native Shell APIs, caches helper DLL, and honor
 
   const folderScript = buildWindowsLaunchScript({
     mode: 'folder',
-    target: 'C:\\workspace\\packages\\host-runtime\\src',
-    expectedFolder: 'C:\\workspace\\packages\\host-runtime\\src',
+    target: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
+    expectedFolder: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
     hints: ['src'],
   });
   assert.match(folderScript, /Shell\.Application/);
-  assert.match(folderScript, /\$shellApp\.Open\('C:\\workspace\\packages\\host-runtime\\src'\)/);
+  assert.match(folderScript, /\$shellApp\.Open\('C:\\workspace\\repo\\packages\\host-runtime\\src'\)/);
   assert.match(folderScript, /\$promoteMinMs = 0/);
   assert.doesNotMatch(folderScript, /SwitchToThisWindow/);
   assert.doesNotMatch(folderScript, /Win32_ProcessStartup/);
@@ -241,4 +242,87 @@ test('Windows launch script uses native Shell APIs, caches helper DLL, and honor
   );
   assert.doesNotMatch(cmdScript, /Win32_ProcessStartup/);
   assert.doesNotMatch(cmdScript, /SwitchToThisWindow/);
+});
+
+function makeEl({ tag = 'DIV', attrs = {}, className = '', textContent = '', parent = null } = {}) {
+  return {
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    className,
+    textContent,
+    parentElement: parent,
+    getAttribute(name) {
+      return Object.hasOwn(attrs, name) ? attrs[name] : null;
+    },
+  };
+}
+
+test('does not hijack project picker options or generic chrome buttons with path titles', () => {
+  // Exact DOM structure of HeroLocationWorkspacePicker project dropdown
+  const listbox = makeEl({ tag: 'DIV', attrs: { role: 'listbox' } });
+  const optionBtn = makeEl({
+    tag: 'BUTTON',
+    attrs: { type: 'button', role: 'option', title: 'C:\\workspace\\demo' },
+    textContent: 'hub F:',
+    parent: listbox,
+  });
+  const labelSpan = makeEl({ tag: 'SPAN', textContent: 'hub', parent: optionBtn });
+  assert.equal(findInteractiveTarget(labelSpan, null), null);
+  assert.equal(findInteractiveTarget(optionBtn, null), null);
+
+  // Generic sidebar/header workspace button whose title happens to be a directory path
+  const genericBtn = makeEl({
+    tag: 'BUTTON',
+    attrs: { type: 'button', title: 'C:\\workspace\\my-project' },
+    textContent: 'my-project',
+  });
+  assert.equal(findInteractiveTarget(genericBtn, null), null);
+
+  // Menu item inside a role="menu" even if carrying data-file-path
+  const menu = makeEl({ tag: 'DIV', attrs: { role: 'menu' } });
+  const menuItem = makeEl({
+    tag: 'BUTTON',
+    attrs: { role: 'menuitem', 'data-file-path': 'C:\\workspace\\demo' },
+    parent: menu,
+  });
+  assert.equal(findInteractiveTarget(menuItem, null), null);
+
+  // Genuine chat file links continue to match cleanly
+  const fileAnchor = makeEl({
+    tag: 'A',
+    attrs: { href: 'file:///C:/workspace/demo/README.md' },
+    textContent: 'README.md',
+  });
+  assert.equal(findInteractiveTarget(fileAnchor, null)?.path, 'C:\\workspace\\demo\\README.md');
+
+  const refChip = makeEl({
+    tag: 'BUTTON',
+    attrs: { 'data-ref-chip': 'file', title: 'C:\\workspace\\demo\\README.md' },
+    textContent: 'README.md',
+  });
+  assert.equal(findInteractiveTarget(refChip, null)?.path, 'C:\\workspace\\demo\\README.md');
+
+  const fileMention = makeEl({
+    tag: 'BUTTON',
+    className: 'MarkdownText_fileMention_abc',
+    attrs: { title: 'C:\\workspace\\demo\\notes.md' },
+    textContent: 'notes.md',
+  });
+  assert.equal(findInteractiveTarget(fileMention, null)?.path, 'C:\\workspace\\demo\\notes.md');
+
+  const codeEl = makeEl({ tag: 'CODE' });
+  const inlineCodeBtn = makeEl({
+    tag: 'BUTTON',
+    attrs: { title: 'C:\\workspace\\demo\\src\\index.ts' },
+    textContent: 'src/index.ts',
+    parent: codeEl,
+  });
+  assert.equal(findInteractiveTarget(inlineCodeBtn, null)?.path, 'C:\\workspace\\demo\\src\\index.ts');
+
+  const menuFileSpan = makeEl({
+    tag: 'SPAN',
+    attrs: { role: 'button', 'aria-haspopup': 'menu', title: 'C:\\workspace\\demo\\doc.md' },
+    textContent: 'doc.md',
+  });
+  assert.equal(findInteractiveTarget(menuFileSpan, null)?.path, 'C:\\workspace\\demo\\doc.md');
 });

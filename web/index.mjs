@@ -13,14 +13,93 @@ import {
 } from '../shared/rules.mjs';
 
 const EXTENSION_ID = 'smart-file-actions';
+const UI_CHROME_CONTROL_SELECTOR = [
+  '[role="listbox"]',
+  '[role="option"]',
+  '[role="menu"]',
+  '[role="menuitem"]',
+  '[role="menuitemcheckbox"]',
+  '[role="menuitemradio"]',
+  '[role="combobox"]',
+  '[role="tablist"]',
+  '[role="tab"]',
+  '[role="menubar"]',
+  'select',
+  'option',
+].join(',');
+
+const TITLE_FILE_LINK_SELECTOR = [
+  'button[data-ref-chip="file"][title]',
+  'button[class*="fileMention"][title]',
+  'button[class*="fileLink"][title]',
+  'span[role="button"][class*="fileLink"][title]',
+  'span[role="button"][class*="fileMention"][title]',
+  'span[role="button"][aria-haspopup="menu"][title]',
+  'code button[title]',
+].join(',');
+
 const PATH_LINK_SELECTOR = [
   '[data-file-path]',
   '[data-copy-path]',
   'a[href^="file:"]',
   'a[href^="FILE:"]',
-  'button[class*="fileMention"][title]',
+  TITLE_FILE_LINK_SELECTOR,
   'span[role="button"][class*="fileLink"]',
 ].join(',');
+
+function isUiChromeControl(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (typeof el.closest === 'function') {
+    return Boolean(el.closest(UI_CHROME_CONTROL_SELECTOR));
+  }
+  let cur = el;
+  while (cur && cur.nodeType === 1) {
+    const role = String(cur.getAttribute?.('role') || '').toLowerCase();
+    const tag = String(cur.tagName || '').toUpperCase();
+    if (
+      tag === 'SELECT' ||
+      tag === 'OPTION' ||
+      role === 'listbox' ||
+      role === 'option' ||
+      role === 'menu' ||
+      role === 'menuitem' ||
+      role === 'menuitemcheckbox' ||
+      role === 'menuitemradio' ||
+      role === 'combobox' ||
+      role === 'tablist' ||
+      role === 'tab' ||
+      role === 'menubar'
+    ) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function isTitleFileLinkElement(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (typeof el.matches === 'function') {
+    return Boolean(el.matches(TITLE_FILE_LINK_SELECTOR));
+  }
+  const tag = String(el.tagName || '').toUpperCase();
+  const cls = String(el.className || '');
+  const role = String(el.getAttribute?.('role') || '').toLowerCase();
+  if (tag === 'BUTTON') {
+    if (el.getAttribute?.('data-ref-chip') === 'file') return true;
+    if (/fileMention|fileLink/u.test(cls)) return true;
+    let p = el.parentElement;
+    while (p && p.nodeType === 1) {
+      if (String(p.tagName || '').toUpperCase() === 'CODE') return true;
+      p = p.parentElement;
+    }
+  }
+  if (tag === 'SPAN' && role === 'button') {
+    if (/fileMention|fileLink/u.test(cls)) return true;
+    if (el.getAttribute?.('aria-haspopup') === 'menu') return true;
+  }
+  return false;
+}
 
 function isZhLocale() {
   const lang = String(document.documentElement.lang || navigator.language || 'zh-CN');
@@ -55,8 +134,9 @@ function findActiveCwd() {
   );
 }
 
-function extractPathFromElement(el) {
+export function extractPathFromElement(el) {
   if (!el || el.nodeType !== 1) return null;
+  if (isUiChromeControl(el)) return null;
   const direct = el.getAttribute('data-copy-path') || el.getAttribute('data-file-path');
   if (direct && direct.trim()) {
     const lineAttr = el.getAttribute('data-file-line');
@@ -93,17 +173,19 @@ function extractPathFromElement(el) {
       };
     }
   }
-  const title = (el.getAttribute('title') || '').trim();
-  if (title && isLikelyLocalPath(title)) {
-    const norm = normalizeDisplayPath(title);
-    return {
-      kind: 'file',
-      path: norm,
-      rawPath: title,
-      href: toFileHref(norm),
-      label: (el.textContent || '').trim(),
-      el,
-    };
+  if (isTitleFileLinkElement(el)) {
+    const title = (el.getAttribute('title') || '').trim();
+    if (title && isLikelyLocalPath(title)) {
+      const norm = normalizeDisplayPath(title);
+      return {
+        kind: 'file',
+        path: norm,
+        rawPath: title,
+        href: toFileHref(norm),
+        label: (el.textContent || '').trim(),
+        el,
+      };
+    }
   }
   // Fallback for hover-preview image links where title/data-file-path may be omitted
   if (el.getAttribute('role') === 'button' && /fileLink|fileMention/u.test(String(el.className || ''))) {
@@ -123,9 +205,12 @@ function extractPathFromElement(el) {
   return null;
 }
 
-function findInteractiveTarget(startNode, ownRoot) {
+export function findInteractiveTarget(startNode, ownRoot) {
   let cur = startNode?.nodeType === 1 ? startNode : startNode?.parentElement;
-  while (cur && cur !== document.body && cur !== document.documentElement) {
+  if (!cur || isUiChromeControl(cur)) return null;
+  const body = typeof document !== 'undefined' ? document.body : null;
+  const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+  while (cur && cur !== body && cur !== docEl) {
     if (ownRoot && ownRoot.contains(cur)) return null;
     const hit = extractPathFromElement(cur);
     if (hit) return hit;
