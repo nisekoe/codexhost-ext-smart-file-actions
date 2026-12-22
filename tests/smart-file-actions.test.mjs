@@ -5,6 +5,7 @@ import {
   buildFileContextMenuItems,
   decideAction,
   formatExpandedLink,
+  isLightboxRenderableImagePath,
   normalizeDisplayPath,
   normalizeSettings,
   parseCustomRules,
@@ -12,13 +13,20 @@ import {
   toFileHref,
 } from '../shared/rules.mjs';
 import { activate as activateBackend, buildWindowsLaunchScript } from '../backend/index.mjs';
-import { findInteractiveTarget } from '../web/index.mjs';
+import { findInteractiveTarget, tryOpenInHostLightbox } from '../web/index.mjs';
 
 test('default routing matches user checklist across all categories', () => {
   const s = DEFAULT_SETTINGS;
-  // Direct open: media, documents, html, executables, batch (.cmd/.bat), folders
+  // Images default to built-in Lightbox & Annotator (with automatic Default App fallback)
+  for (const p of ['C:\\workspace\\pic.png', 'C:\\workspace\\shot.webp', 'C:\\workspace\\logo.svg']) {
+    assert.equal(decideAction(p, false, s).action, 'lightbox', `expected lightbox for ${p}`);
+  }
+  assert.equal(isLightboxRenderableImagePath('C:\\workspace\\pic.png'), true);
+  assert.equal(isLightboxRenderableImagePath('C:\\workspace\\photo.heic'), false);
+  assert.equal(isLightboxRenderableImagePath('C:\\workspace\\scan.tiff'), false);
+
+  // Direct open: audio, video, documents, html, executables, batch (.cmd/.bat), folders
   for (const p of [
-    'C:\\workspace\\pic.png',
     'C:\\workspace\\voice.mp3',
     'C:\\workspace\\clip.mp4',
     'C:\\workspace\\notes.md',
@@ -26,7 +34,7 @@ test('default routing matches user checklist across all categories', () => {
     'C:\\workspace\\sheet.xlsx',
     'C:\\workspace\\doc.txt',
     'C:\\workspace\\deep-research.html',
-    'C:\\workspace\\app.exe',
+    'F:\\program\\app.exe',
     'C:\\workspace\\bin\\start.cmd',
     'C:\\workspace\\run.bat',
     'C:\\Users\\demo\\Desktop\\Tool.lnk',
@@ -37,7 +45,7 @@ test('default routing matches user checklist across all categories', () => {
 
   // Reveal in folder: APK/packages, Python/PS1/SH scripts, code/json/logs, 3D/design, archives, unknown
   for (const p of [
-    'C:\\workspace\\app.apk',
+    'F:\\program\\ai-harbour.apk',
     'C:\\workspace\\setup.msi',
     'C:\\workspace\\tools\\helper.py',
     'C:\\workspace\\run.ps1',
@@ -45,8 +53,8 @@ test('default routing matches user checklist across all categories', () => {
     'C:\\workspace\\src\\index.ts',
     'C:\\workspace\\config.json',
     'C:\\workspace\\logs\\app.log',
-    'C:\\workspace\\model.blend',
-    'C:\\workspace\\cover.psd',
+    'H:\\oc\\xiaoyu.blend',
+    'H:\\oc\\cover.psd',
     'C:\\workspace\\backup.7z',
     'C:\\workspace\\data.sqlite',
     'C:\\workspace\\Makefile',
@@ -80,17 +88,31 @@ test('right-click context menu has exact 3 complementary items for files', () =>
   );
   assert.equal(pyMenu[0].label, '在默认应用中打开');
 
-  // Default open (.png) -> Reveal in Folder + Copy Path + Copy File
+  // Default lightbox (.png) -> Open with Default App + Reveal in Folder + Copy Path + Copy File
   const pngMenu = buildFileContextMenuItems('C:\\workspace\\a.png', false, DEFAULT_SETTINGS, 'zh');
   assert.deepEqual(
     pngMenu.map((x) => x.id),
+    ['open', 'reveal', 'copy-path', 'copy-file'],
+  );
+  assert.equal(pngMenu[0].label, '在默认应用中打开');
+  assert.equal(pngMenu[1].label, '定位到所在文件夹');
+
+  // Image explicitly overridden to open -> 3 complementary items starting with Reveal in Folder
+  const pngOpenMenu = buildFileContextMenuItems(
+    'C:\\workspace\\a.png',
+    false,
+    normalizeSettings({ cat_images: 'open' }),
+    'zh',
+  );
+  assert.deepEqual(
+    pngOpenMenu.map((x) => x.id),
     ['reveal', 'copy-path', 'copy-file'],
   );
-  assert.equal(pngMenu[0].label, '定位到所在文件夹');
+  assert.equal(pngOpenMenu[0].label, '定位到所在文件夹');
 
   // Executable overridden to reveal -> primary menu says 直接启动
   const exeRevealSettings = normalizeSettings({ cat_executables: 'reveal' });
-  const exeMenu = buildFileContextMenuItems('C:\\workspace\\app\\demo.exe', false, exeRevealSettings, 'zh');
+  const exeMenu = buildFileContextMenuItems('F:\\app\\demo.exe', false, exeRevealSettings, 'zh');
   assert.equal(exeMenu[0].id, 'open');
   assert.equal(exeMenu[0].label, '直接启动');
 
@@ -192,14 +214,14 @@ test('backend returns structured failure results instead of throwing for missing
 test('Windows launch script uses native Shell APIs, caches helper DLL, and honors foregroundGranted', () => {
   const revealScript = buildWindowsLaunchScript({
     mode: 'reveal',
-    target: 'C:\\workspace\\repo\\packages\\host-runtime\\src\\index.ts',
-    expectedFolder: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
+    target: 'F:\\repo\\packages\\host-runtime\\src\\index.ts',
+    expectedFolder: 'F:\\repo\\packages\\host-runtime\\src',
     hints: ['src'],
     foregroundGranted: true,
     helperDllPath: 'C:\\data\\SfaWin32-test.dll',
   });
   assert.match(revealScript, /SHOpenFolderAndSelectItems/);
-  assert.match(revealScript, /RevealItem\('C:\\workspace\\repo\\packages\\host-runtime\\src\\index\.ts'\)/);
+  assert.match(revealScript, /RevealItem\('F:\\repo\\packages\\host-runtime\\src\\index\.ts'\)/);
   assert.match(revealScript, /Add-Type -Path \$dllPath/);
   assert.match(revealScript, /\$promoteMinMs = 450/);
   assert.doesNotMatch(revealScript, /SwitchToThisWindow/);
@@ -207,38 +229,38 @@ test('Windows launch script uses native Shell APIs, caches helper DLL, and honor
 
   const folderScript = buildWindowsLaunchScript({
     mode: 'folder',
-    target: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
-    expectedFolder: 'C:\\workspace\\repo\\packages\\host-runtime\\src',
+    target: 'F:\\repo\\packages\\host-runtime\\src',
+    expectedFolder: 'F:\\repo\\packages\\host-runtime\\src',
     hints: ['src'],
   });
   assert.match(folderScript, /Shell\.Application/);
-  assert.match(folderScript, /\$shellApp\.Open\('C:\\workspace\\repo\\packages\\host-runtime\\src'\)/);
+  assert.match(folderScript, /\$shellApp\.Open\('F:\\repo\\packages\\host-runtime\\src'\)/);
   assert.match(folderScript, /\$promoteMinMs = 0/);
   assert.doesNotMatch(folderScript, /SwitchToThisWindow/);
   assert.doesNotMatch(folderScript, /Win32_ProcessStartup/);
 
   const mdScript = buildWindowsLaunchScript({
     mode: 'shell',
-    target: 'C:\\workspace\\docs\\notes.md',
-    execFile: 'C:\\workspace\\docs\\notes.md',
+    target: 'F:\\docs\\notes.md',
+    execFile: 'F:\\docs\\notes.md',
     hints: ['notes.md', 'notes'],
     foregroundGranted: true,
   });
-  assert.match(mdScript, /\$shellApp\.ShellExecute\('C:\\workspace\\docs\\notes\.md', '', '', 'open', 1\)/);
+  assert.match(mdScript, /\$shellApp\.ShellExecute\('F:\\docs\\notes\.md', '', '', 'open', 1\)/);
   assert.doesNotMatch(mdScript, /SwitchToThisWindow/);
   assert.doesNotMatch(mdScript, /Win32_ProcessStartup/);
 
   const cmdScript = buildWindowsLaunchScript({
     mode: 'shell',
-    target: 'C:\\workspace\\tools\\run.cmd',
+    target: 'F:\\tools\\run.cmd',
     execFile: 'C:\\Windows\\System32\\cmd.exe',
-    execArgs: '/d /c ""C:\\workspace\\tools\\run.cmd""',
-    workDir: 'C:\\workspace\\tools',
+    execArgs: '/d /c ""F:\\tools\\run.cmd""',
+    workDir: 'F:\\tools',
     hints: ['run.cmd'],
   });
   assert.match(
     cmdScript,
-    /\$shellApp\.ShellExecute\('C:\\Windows\\System32\\cmd\.exe', '\/d \/c ""C:\\workspace\\tools\\run\.cmd""', 'C:\\workspace\\tools', 'open', 1\)/,
+    /\$shellApp\.ShellExecute\('C:\\Windows\\System32\\cmd\.exe', '\/d \/c ""F:\\tools\\run\.cmd""', 'F:\\tools', 'open', 1\)/,
   );
   assert.doesNotMatch(cmdScript, /Win32_ProcessStartup/);
   assert.doesNotMatch(cmdScript, /SwitchToThisWindow/);
@@ -262,7 +284,7 @@ test('does not hijack project picker options or generic chrome buttons with path
   const listbox = makeEl({ tag: 'DIV', attrs: { role: 'listbox' } });
   const optionBtn = makeEl({
     tag: 'BUTTON',
-    attrs: { type: 'button', role: 'option', title: 'C:\\workspace\\demo' },
+    attrs: { type: 'button', role: 'option', title: 'F:\\hub' },
     textContent: 'hub F:',
     parent: listbox,
   });
@@ -273,8 +295,8 @@ test('does not hijack project picker options or generic chrome buttons with path
   // Generic sidebar/header workspace button whose title happens to be a directory path
   const genericBtn = makeEl({
     tag: 'BUTTON',
-    attrs: { type: 'button', title: 'C:\\workspace\\my-project' },
-    textContent: 'my-project',
+    attrs: { type: 'button', title: 'F:\\program\\codexhost优化' },
+    textContent: 'codexhost优化',
   });
   assert.equal(findInteractiveTarget(genericBtn, null), null);
 
@@ -282,7 +304,7 @@ test('does not hijack project picker options or generic chrome buttons with path
   const menu = makeEl({ tag: 'DIV', attrs: { role: 'menu' } });
   const menuItem = makeEl({
     tag: 'BUTTON',
-    attrs: { role: 'menuitem', 'data-file-path': 'C:\\workspace\\demo' },
+    attrs: { role: 'menuitem', 'data-file-path': 'F:\\hub' },
     parent: menu,
   });
   assert.equal(findInteractiveTarget(menuItem, null), null);
@@ -290,39 +312,115 @@ test('does not hijack project picker options or generic chrome buttons with path
   // Genuine chat file links continue to match cleanly
   const fileAnchor = makeEl({
     tag: 'A',
-    attrs: { href: 'file:///C:/workspace/demo/README.md' },
+    attrs: { href: 'file:///F:/hub/README.md' },
     textContent: 'README.md',
   });
-  assert.equal(findInteractiveTarget(fileAnchor, null)?.path, 'C:\\workspace\\demo\\README.md');
+  assert.equal(findInteractiveTarget(fileAnchor, null)?.path, 'F:\\hub\\README.md');
 
   const refChip = makeEl({
     tag: 'BUTTON',
-    attrs: { 'data-ref-chip': 'file', title: 'C:\\workspace\\demo\\README.md' },
+    attrs: { 'data-ref-chip': 'file', title: 'F:\\hub\\README.md' },
     textContent: 'README.md',
   });
-  assert.equal(findInteractiveTarget(refChip, null)?.path, 'C:\\workspace\\demo\\README.md');
+  assert.equal(findInteractiveTarget(refChip, null)?.path, 'F:\\hub\\README.md');
 
   const fileMention = makeEl({
     tag: 'BUTTON',
     className: 'MarkdownText_fileMention_abc',
-    attrs: { title: 'C:\\workspace\\demo\\notes.md' },
+    attrs: { title: 'F:\\hub\\notes.md' },
     textContent: 'notes.md',
   });
-  assert.equal(findInteractiveTarget(fileMention, null)?.path, 'C:\\workspace\\demo\\notes.md');
+  assert.equal(findInteractiveTarget(fileMention, null)?.path, 'F:\\hub\\notes.md');
 
   const codeEl = makeEl({ tag: 'CODE' });
   const inlineCodeBtn = makeEl({
     tag: 'BUTTON',
-    attrs: { title: 'C:\\workspace\\demo\\src\\index.ts' },
+    attrs: { title: 'F:\\hub\\src\\index.ts' },
     textContent: 'src/index.ts',
     parent: codeEl,
   });
-  assert.equal(findInteractiveTarget(inlineCodeBtn, null)?.path, 'C:\\workspace\\demo\\src\\index.ts');
+  assert.equal(findInteractiveTarget(inlineCodeBtn, null)?.path, 'F:\\hub\\src\\index.ts');
 
   const menuFileSpan = makeEl({
     tag: 'SPAN',
-    attrs: { role: 'button', 'aria-haspopup': 'menu', title: 'C:\\workspace\\demo\\doc.md' },
+    attrs: { role: 'button', 'aria-haspopup': 'menu', title: 'F:\\hub\\doc.md' },
     textContent: 'doc.md',
   });
-  assert.equal(findInteractiveTarget(menuFileSpan, null)?.path, 'C:\\workspace\\demo\\doc.md');
+  assert.equal(findInteractiveTarget(menuFileSpan, null)?.path, 'F:\\hub\\doc.md');
+});
+
+test('resolves hover-preview image hyperlinks via React Fiber while leaving inline displayed images untouched', () => {
+  // MarkdownFileLink omits title & data-file-path when HoverCard image preview is active
+  const hoverImageSpan = makeEl({
+    tag: 'SPAN',
+    className: 'MarkdownText_fileMention_a1b2 MarkdownText_fileLink_c3d4',
+    attrs: { role: 'button', tabindex: '0' },
+    textContent: 'desktop-light.png',
+  });
+  hoverImageSpan.__reactFiber$test123 = {
+    memoizedProps: { role: 'button' },
+    return: {
+      memoizedProps: { inline: true },
+      return: {
+        memoizedProps: {
+          href: 'file:///F:/demo/screenshots/desktop-light.png',
+          file: { path: 'F:/demo/screenshots/desktop-light.png' },
+        },
+        return: null,
+      },
+    },
+  };
+  const innerTextSpan = makeEl({ tag: 'SPAN', textContent: 'desktop-light.png', parent: hoverImageSpan });
+  const hit = findInteractiveTarget(innerTextSpan, null);
+  assert.equal(hit?.kind, 'file');
+  assert.equal(hit?.path, 'F:\\demo\\screenshots\\desktop-light.png');
+  assert.equal(hit?.label, 'desktop-light.png');
+  assert.equal(decideAction(hit.path, false, DEFAULT_SETTINGS).action, 'lightbox');
+
+  // Dispatches dsh:open-image-lightbox and reports true when host accepts (preventDefault)
+  let capturedDetail = null;
+  hoverImageSpan.dispatchEvent = (ev) => {
+    assert.equal(ev.type, 'dsh:open-image-lightbox');
+    capturedDetail = ev.detail;
+    ev.preventDefault();
+    return false;
+  };
+  assert.equal(tryOpenInHostLightbox(hit), true);
+  assert.equal(capturedDetail?.path, 'F:\\demo\\screenshots\\desktop-light.png');
+  assert.equal(capturedDetail?.fileName, 'desktop-light.png');
+
+  // When host does not handle the event (older CodexHost build), returns false for Default App fallback
+  hoverImageSpan.dispatchEvent = () => true;
+  assert.equal(tryOpenInHostLightbox(hit), false);
+
+  // Unsupported format (.heic) never dispatches lightbox event -> falls back to Default App
+  let heicDispatched = false;
+  const heicTarget = {
+    kind: 'file',
+    path: 'F:\\demo\\photo.heic',
+    label: 'photo.heic',
+    el: {
+      dispatchEvent: () => {
+        heicDispatched = true;
+        return true;
+      },
+    },
+  };
+  assert.equal(tryOpenInHostLightbox(heicTarget), false);
+  assert.equal(heicDispatched, false);
+
+  // Inline displayed images (![alt](...)) render as button.imageButton -> MUST NOT be hijacked
+  const inlineImageBtn = makeEl({
+    tag: 'BUTTON',
+    className: 'MarkdownText_imageButton_x9y8',
+    attrs: { type: 'button', title: 'Open image' },
+    textContent: '',
+  });
+  const imgChild = makeEl({
+    tag: 'IMG',
+    attrs: { src: '/api/file?path=F:/demo/screenshots/desktop-light.png', alt: 'Light' },
+    parent: inlineImageBtn,
+  });
+  assert.equal(findInteractiveTarget(imgChild, null), null);
+  assert.equal(findInteractiveTarget(inlineImageBtn, null), null);
 });

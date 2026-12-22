@@ -675,7 +675,8 @@ export async function activate(ctx) {
       const settings = await readCurrentSettings();
       const explicit = params?.action === 'open' || params?.action === 'reveal' ? params.action : null;
       const decision = decideAction(target, isDir, settings);
-      const effectiveAction = explicit || (decision.action === 'sidebar' ? 'open' : decision.action);
+      const effectiveAction =
+        explicit || (decision.action === 'sidebar' || decision.action === 'lightbox' ? 'open' : decision.action);
       await openTargetNative(target, isDir, effectiveAction, {
         foregroundGranted: params?.foregroundGranted === true,
         helperDllPath,

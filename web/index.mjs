@@ -6,6 +6,7 @@ import {
   formatExpandedLink,
   getBasename,
   isExplicitDirectoryPath,
+  isLightboxRenderableImagePath,
   normalizeDisplayPath,
   normalizeSettings,
   parseFileHref,
@@ -13,6 +14,7 @@ import {
 } from '../shared/rules.mjs';
 
 const EXTENSION_ID = 'smart-file-actions';
+const OPEN_IMAGE_LIGHTBOX_EVENT = 'dsh:open-image-lightbox';
 const UI_CHROME_CONTROL_SELECTOR = [
   '[role="listbox"]',
   '[role="option"]',
@@ -45,6 +47,7 @@ const PATH_LINK_SELECTOR = [
   'a[href^="FILE:"]',
   TITLE_FILE_LINK_SELECTOR,
   'span[role="button"][class*="fileLink"]',
+  'span[role="button"][class*="fileMention"]',
 ].join(',');
 
 function isUiChromeControl(el) {
@@ -134,6 +137,53 @@ function findActiveCwd() {
   );
 }
 
+function extractPathFromReactFiber(el) {
+  if (!el || typeof el !== 'object') return null;
+  let fiberKey = null;
+  try {
+    for (const key of Object.keys(el)) {
+      if (key.startsWith('__reactFiber$') || key.startsWith('__reactInternalInstance$')) {
+        fiberKey = key;
+        break;
+      }
+    }
+  } catch {
+    return null;
+  }
+  if (!fiberKey) return null;
+  let fiber = el[fiberKey];
+  for (let depth = 0; fiber && depth < 12; depth += 1) {
+    const props = fiber.memoizedProps || fiber.pendingProps;
+    if (props && typeof props === 'object') {
+      const filePath = typeof props.file?.path === 'string' ? props.file.path.trim() : '';
+      if (filePath && (isLikelyLocalPath(filePath) || (!/^[a-z][a-z0-9+.-]*:/iu.test(filePath) && (filePath.includes('/') || filePath.includes('\\') || /\.[a-z0-9]{1,10}$/iu.test(filePath))))) {
+        const norm = isLikelyLocalPath(filePath) ? normalizeDisplayPath(filePath) : filePath;
+        const rawHref = typeof props.href === 'string' && props.href.trim() ? props.href.trim() : toFileHref(norm);
+        const line = typeof props.file?.line === 'number' ? props.file.line : undefined;
+        return {
+          path: norm,
+          rawPath: filePath,
+          href: rawHref,
+          line,
+        };
+      }
+      if (typeof props.href === 'string') {
+        const parsed = parseFileHref(props.href);
+        if (parsed) {
+          return {
+            path: parsed.path,
+            rawPath: parsed.path,
+            href: parsed.rawHref,
+            line: parsed.line,
+          };
+        }
+      }
+    }
+    fiber = fiber.return;
+  }
+  return null;
+}
+
 export function extractPathFromElement(el) {
   if (!el || el.nodeType !== 1) return null;
   if (isUiChromeControl(el)) return null;
@@ -187,8 +237,21 @@ export function extractPathFromElement(el) {
       };
     }
   }
-  // Fallback for hover-preview image links where title/data-file-path may be omitted
+  // Fallback for hover-preview image links where CodexHost omits title/data-file-path
+  // (to avoid colliding with HoverCard): resolve exact file.path from React Fiber or text.
   if (el.getAttribute('role') === 'button' && /fileLink|fileMention/u.test(String(el.className || ''))) {
+    const fromFiber = extractPathFromReactFiber(el);
+    if (fromFiber) {
+      return {
+        kind: 'file',
+        path: fromFiber.path,
+        rawPath: fromFiber.rawPath,
+        href: fromFiber.href,
+        line: fromFiber.line,
+        label: (el.textContent || '').trim(),
+        el,
+      };
+    }
     const text = (el.textContent || '').trim();
     if (isLikelyLocalPath(text)) {
       const norm = normalizeDisplayPath(text);
@@ -203,6 +266,26 @@ export function extractPathFromElement(el) {
     }
   }
   return null;
+}
+
+export function tryOpenInHostLightbox(target) {
+  if (!target || target.kind !== 'file' || !target.path || !target.el) return false;
+  if (!isLightboxRenderableImagePath(target.path)) return false;
+  if (typeof CustomEvent !== 'function' || typeof target.el.dispatchEvent !== 'function') {
+    return false;
+  }
+  const ev = new CustomEvent(OPEN_IMAGE_LIGHTBOX_EVENT, {
+    bubbles: true,
+    cancelable: true,
+    detail: {
+      path: target.path,
+      alt: target.label || getBasename(target.path),
+      fileName: getBasename(target.path),
+      returnFocusTarget: target.el,
+    },
+  });
+  target.el.dispatchEvent(ev);
+  return Boolean(ev.defaultPrevented);
 }
 
 export function findInteractiveTarget(startNode, ownRoot) {
@@ -712,6 +795,11 @@ export function activate(api) {
     event.stopImmediatePropagation();
     closeMenu();
     const overrideReveal = event.ctrlKey || event.metaKey;
+    if (!overrideReveal && decision.action === 'lightbox') {
+      if (tryOpenInHostLightbox(target)) return;
+      void runFileAction(target, 'open');
+      return;
+    }
     void runFileAction(target, overrideReveal ? 'reveal' : undefined);
   }
 
@@ -778,6 +866,15 @@ export function activate(api) {
               ? zh ? '在上一级目录定位' : 'Reveal in Parent'
               : zh ? '定位到所在文件夹' : 'Reveal in Folder';
           const opts = [
+            ...(cat.allowLightbox
+              ? [
+                  `<option value="lightbox" ${cur === 'lightbox' ? 'selected' : ''}>${esc(
+                    zh
+                      ? '内置看图与标注（不支持时用默认应用）'
+                      : 'Built-in Lightbox & Annotator (fallback: Default App)',
+                  )}</option>`,
+                ]
+              : []),
             `<option value="open" ${cur === 'open' ? 'selected' : ''}>${esc(openLabel)}</option>`,
             `<option value="reveal" ${cur === 'reveal' ? 'selected' : ''}>${esc(revealLabel)}</option>`,
             ...(cat.allowSidebar
@@ -844,7 +941,7 @@ export function activate(api) {
 
               <div class="sfa-field-col">
                 <label class="sfa-rule-title" for="sfa-customRules">${esc(zh ? '按后缀自定义覆盖（优先级最高，可选）' : 'Custom Extension Overrides (optional)')}</label>
-                <span class="sfa-rule-exts">${esc(zh ? '格式：.ext=open|reveal|sidebar，用逗号或换行分隔。例：.log=open, .md=reveal' : 'Format: .ext=open|reveal|sidebar, separated by commas or newlines.')}</span>
+                <span class="sfa-rule-exts">${esc(zh ? '格式：.ext=open|reveal|sidebar|lightbox，用逗号或换行分隔。例：.log=open, .md=reveal, .png=open' : 'Format: .ext=open|reveal|sidebar|lightbox, separated by commas or newlines.')}</span>
                 <textarea class="sfa-textarea" id="sfa-customRules" name="customRules" rows="3" placeholder=".log=open, .md=reveal">${esc(settings.customRules)}</textarea>
               </div>
             </fieldset>

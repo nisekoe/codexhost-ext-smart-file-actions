@@ -8,7 +8,8 @@ export const CATEGORY_DEFINITIONS = Object.freeze([
     id: 'images',
     key: 'cat_images',
     label: { zh: '图片', en: 'Images' },
-    defaultAction: 'open',
+    defaultAction: 'lightbox',
+    allowLightbox: true,
     allowSidebar: true,
     extensions: [
       '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico',
@@ -162,7 +163,17 @@ for (const cat of CATEGORY_DEFINITIONS) {
   }
 }
 
-export const VALID_ACTIONS = new Set(['open', 'reveal', 'sidebar']);
+/** Image extensions natively decodable by browser `<img>` inside the built-in lightbox. */
+export const LIGHTBOX_RENDERABLE_IMAGE_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.ico', '.avif', '.jfif',
+]);
+
+export function isLightboxRenderableImagePath(filePath) {
+  const ext = getLowerExtension(filePath);
+  return Boolean(ext && LIGHTBOX_RENDERABLE_IMAGE_EXTENSIONS.has(ext));
+}
+
+export const VALID_ACTIONS = new Set(['open', 'reveal', 'sidebar', 'lightbox']);
 export const VALID_WEB_ACTIONS = new Set(['browser', 'sidebar']);
 export const VALID_COPY_MODES = new Set(['smart', 'path-only', 'off']);
 
@@ -178,7 +189,9 @@ export function normalizeSettings(raw) {
   const out = {};
   for (const cat of CATEGORY_DEFINITIONS) {
     const val = input[cat.key];
-    const allowed = cat.allowSidebar ? VALID_ACTIONS : new Set(['open', 'reveal']);
+    const allowed = new Set(['open', 'reveal']);
+    if (cat.allowSidebar) allowed.add('sidebar');
+    if (cat.allowLightbox) allowed.add('lightbox');
     out[cat.key] = allowed.has(val) ? val : cat.defaultAction;
   }
   out.webLinksAction = VALID_WEB_ACTIONS.has(input.webLinksAction)
@@ -245,7 +258,7 @@ export function normalizeDisplayPath(rawPath, preferWindows = undefined) {
     const parsed = parseFileHref(p);
     if (parsed) p = parsed.path;
   }
-  // Strip leading slash before Windows drive letter: /C:/workspace/... -> C:/workspace/...
+  // Strip leading slash before Windows drive letter: /F:/hub/... -> F:/hub/...
   if (/^\/[A-Za-z]:[/\\]/u.test(p)) {
     p = p.slice(1);
   }
@@ -380,6 +393,15 @@ export function buildFileContextMenuItems(filePath, isDir, rawSettings, locale =
   const dir = Boolean(isDir) || isExplicitDirectoryPath(filePath);
   const { action, category } = decideAction(filePath, dir, rawSettings);
   const launch = isDirectLaunchCategory(category);
+
+  if (!dir && action === 'lightbox') {
+    return [
+      { id: 'open', label: zh ? '在默认应用中打开' : 'Open with Default App' },
+      { id: 'reveal', label: zh ? '定位到所在文件夹' : 'Reveal in Folder' },
+      { id: 'copy-path', label: zh ? '复制路径' : 'Copy Path' },
+      { id: 'copy-file', label: zh ? '复制文件' : 'Copy File' },
+    ];
+  }
 
   let primary;
   if (dir) {

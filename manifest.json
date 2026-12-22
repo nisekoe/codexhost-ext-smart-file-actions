@@ -5,14 +5,14 @@
     "zh-CN": "智能文件直开与路径复制",
     "en": "Smart File Actions & Path Copy"
   },
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": {
-    "zh-CN": "按文件类型自由定制点击行为（默认应用直开 / 定位到文件夹 / 侧栏预览），极简右键菜单（文件：打开或定位 / 复制路径 / 复制文件；网页：默认浏览器打开 / 复制链接），并在划选复制包含路径超链接的文字时自动展开完整本地路径。",
-    "en": "Customizable per-type click actions for chat file links (System Default / Reveal in Folder / Sidebar), a clean context menu (files: Open/Reveal, Copy Path, Copy File; web links: Open, Copy Link), and automatic path expansion on partial-selection copy."
+    "zh-CN": "按文件类型自由定制点击行为（图片默认走客户端内置看图与标注弹窗、文档默认应用直开、代码定位文件夹），极简互补右键菜单，并在划选复制包含路径超链接的文字时自动展开完整本地路径。",
+    "en": "Customizable per-type click actions for chat file links (Images open in the built-in Lightbox & Annotator with automatic Default App fallback; Documents open in OS Default App; Code reveals in Folder), clean context menus, and automatic path expansion on copy."
   },
   "details": {
-    "zh-CN": "专为不喜欢右侧栏反复打断排版的桌面用户设计，同时保留全套可自由切换的分类规则供分享使用：\n- **按类型自由配置点击行为**：图片、音频、视频、文本/办公文档、HTML、可执行程序、批处理、安装包（APK 等）、脚本、代码/配置、3D 工程、压缩包、文件夹与网址均可独立选择「默认应用打开 / 定位到文件夹 / 原版侧栏预览」，并支持按后缀自定义覆盖（如 `.log=open, .md=reveal`）。\n- **极简互补右键菜单**：文件右键只留 3 项——自动与默认点击互补的「在默认应用中打开 / 定位到所在文件夹」、「复制路径」与「复制文件（写入系统文件剪贴板，可直接粘贴实体文件）」；网页右键只留「在默认浏览器打开」与「复制链接」。\n- **复制自动解析路径超链接**：划选正文时只要带上路径超链接里哪怕 1 个字，复制出来的纯文本会自动把完整本地路径解析进去（文件名直接展开为完整路径，中文描述则保留文字并附带完整路径）。\n- **脱离宿主进程作业组**：Windows 下启动 `.exe` / `.cmd` / `.bat` 与默认应用均脱离宿主进程树，重启客户端不误关已打开的程序。",
-    "en": "Designed for desktop users who prefer OS-native file handling over narrow sidebars, with fully customizable per-category rules for sharing:\n- **Per-category click routing**: Independently choose Open with Default App, Reveal in Folder, or Native Sidebar for 14 categories plus custom extension overrides.\n- **Minimal complementary context menu**: Files show 3 actions (Open vs Reveal, Copy Path, Copy File); web links show 2 actions (Open in Default Browser, Copy Link).\n- **Smart copy path expansion**: Selecting even a single character of a path hyperlink automatically expands the full local path into the copied plain text."
+    "zh-CN": "专为不喜欢右侧栏反复打断排版的桌面用户设计，同时保留全套可自由切换的分类规则供分享使用：\n- **按类型自由配置点击行为**：图片默认秒开客户端「内置看图与标注」弹窗（可缩放、平移、圈画标注并按左右键翻看上下文；若旧版客户端不支持或遇 `.heic`/`.tiff` 等格式自动回退系统默认看图软件）；音频、视频、文档、本地 HTML、文件夹与 `.exe`/`.cmd`/`.bat` 默认直开或直启；安装包、脚本、代码、3D 工程、压缩包等默认定位到文件夹，并支持按后缀自定义覆盖（如 `.log=open, .png=open`）。\n- **极简互补右键菜单**：图片内置看图模式下右键提供「默认应用打开 / 定位文件夹 / 复制路径 / 复制文件」；其余文件只留 3 项互补操作；网页只留「默认浏览器打开 / 复制链接」。\n- **复制自动解析路径超链接**：划选正文时只要带上路径超链接里哪怕 1 个字，复制出来的纯文本会自动把完整本地路径解析进去（文件名直接展开为完整路径，中文描述则保留文字并附带完整路径）。\n- **脱离宿主进程作业组**：Windows 下启动 `.exe` / `.cmd` / `.bat` 与默认应用均脱离宿主进程树，重启客户端不误关已打开的程序。",
+    "en": "Designed for desktop users who prefer fast native workflows over narrow sidebars, with fully customizable per-category rules:\n- **Per-category click routing**: Images default to the built-in Lightbox & Annotator (with automatic OS Default App fallback on older hosts or unsupported formats like `.heic`/`.tiff`); 14 categories plus custom extension overrides.\n- **Clean complementary context menu**: Quick external open, folder reveal, Copy Path, and Copy File actions without clutter.\n- **Smart copy path expansion**: Selecting even a single character of a path hyperlink automatically expands the full local path into the copied plain text."
   },
   "author": "nisekoe",
   "icon": "assets/icon.png",
@@ -26,11 +26,12 @@
       "type": "select",
       "label": { "zh-CN": "图片 (.png/.jpg/.webp/.svg...)", "en": "Images (.png/.jpg/.webp/.svg...)" },
       "options": [
+        { "value": "lightbox", "label": { "zh-CN": "内置看图与标注（不支持时自动用默认应用）", "en": "Built-in Lightbox & Annotator (fallback to Default App)" } },
         { "value": "open", "label": { "zh-CN": "系统默认应用打开", "en": "Open with Default App" } },
         { "value": "reveal", "label": { "zh-CN": "定位到所在文件夹", "en": "Reveal in Folder" } },
         { "value": "sidebar", "label": { "zh-CN": "原版侧栏预览", "en": "Native Sidebar Preview" } }
       ],
-      "default": "open"
+      "default": "lightbox"
     },
     {
       "key": "cat_audio",
@@ -201,8 +202,8 @@
       "type": "string",
       "label": { "zh-CN": "按后缀自定义覆盖规则（可选）", "en": "Custom extension overrides (optional)" },
       "description": {
-        "zh-CN": "格式：.ext=open|reveal|sidebar，用逗号或换行分隔，优先级高于上方分类。例：.log=open, .md=reveal",
-        "en": "Format: .ext=open|reveal|sidebar, comma or newline separated. Overrides category defaults. Example: .log=open, .md=reveal"
+        "zh-CN": "格式：.ext=open|reveal|sidebar|lightbox，用逗号或换行分隔，优先级高于上方分类。例：.log=open, .md=reveal, .png=open",
+        "en": "Format: .ext=open|reveal|sidebar|lightbox, comma or newline separated. Overrides category defaults. Example: .log=open, .md=reveal, .png=open"
       },
       "placeholder": { "zh-CN": ".log=open, .md=reveal", "en": ".log=open, .md=reveal" },
       "default": ""
