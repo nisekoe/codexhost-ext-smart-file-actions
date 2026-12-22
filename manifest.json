@@ -5,7 +5,7 @@
     "zh-CN": "智能文件直开与路径复制",
     "en": "Smart File Actions & Path Copy"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": {
     "zh-CN": "按文件类型自由定制点击行为（默认应用直开 / 定位到文件夹 / 侧栏预览），极简右键菜单（文件：打开或定位 / 复制路径 / 复制文件；网页：默认浏览器打开 / 复制链接），并在划选复制包含路径超链接的文字时自动展开完整本地路径。",
     "en": "Customizable per-type click actions for chat file links (System Default / Reveal in Folder / Sidebar), a clean context menu (files: Open/Reveal, Copy Path, Copy File; web links: Open, Copy Link), and automatic path expansion on partial-selection copy."

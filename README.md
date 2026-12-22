@@ -20,13 +20,13 @@ A zero-dependency CodexHost Host Extension v2 plugin that puts **you** in contro
      - Filename labels (`[notes.md](file:///...)`) -> `C:\path\to\notes.md`
      - Descriptive labels (`[Backup Folder](file:///...)`) -> `Backup Folder (C:\path\to\backup)`
      - Configurable to `smart`, `path-only`, or `off`.
-4. **Windows Job-Object Isolation**:
-   - Launched executables, batch scripts, and default apps escape the host's Windows Job Object, so restarting the host never unexpectedly closes apps you opened from chat.
+4. **Native Windows Shell Integration & Job-Object Isolation**:
+   - Uses native Windows Shell APIs (`SHOpenFolderAndSelectItems`, `Shell.Application.Open`, and `Shell.Application.ShellExecute`) with a cached Win32 helper DLL and optional desktop-shell foreground handoff (`window.__codexhostWindows.allowForeground()`), keeping every opened app/folder outside the host's Windows Job Object without flashing/hidden Explorer windows or per-click C# compilation.
 
 ## Install
 
 - **From Marketplace**: Search `Smart File Actions & Path Copy` in CodexHost **Settings -> Extensions**.
-- **From Release ZIP**: Download `smart-file-actions-v1.1.1.zip` from Releases and install via **Settings -> Extensions -> Install Extension**.
+- **From Release ZIP**: Download `smart-file-actions-v1.2.0.zip` from Releases and install via **Settings -> Extensions -> Install Extension**.
 - **From Local Directory**: Clone this repository and install via **Settings -> Extensions -> Install Local Extension**.
 
 ## Test

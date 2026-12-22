@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +15,147 @@ import {
 
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/u;
 const ALLOWED_URL_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
-const DIRECT_WMI_EXTS = new Set(['.exe', '.cmd', '.bat', '.com']);
+const DIRECT_EXEC_EXTS = new Set(['.exe', '.cmd', '.bat', '.com']);
+
+const SFA_WIN32_CS = [
+  'using System;',
+  'using System.Collections.Generic;',
+  'using System.Runtime.InteropServices;',
+  'using System.Text;',
+  'public static class SfaWin32 {',
+  '  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);',
+  '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);',
+  '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+  '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
+  '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+  '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);',
+  '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
+  '  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);',
+  '  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);',
+  '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);',
+  '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);',
+  '  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);',
+  '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr ShellExecute(IntPtr hwnd, string lpOperation, string lpFile, string lpParameters, string lpDirectory, int nShowCmd);',
+  '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHParseDisplayName(string pszName, IntPtr pbc, out IntPtr ppidl, uint sfgaoIn, out uint psfgaoOut);',
+  '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHOpenFolderAndSelectItems(IntPtr pidlFolder, uint cidl, IntPtr apidl, uint dwFlags);',
+  '  [DllImport("ole32.dll")] public static extern void CoTaskMemFree(IntPtr pv);',
+  '  public static int RevealItem(string path) {',
+  '    IntPtr pidl = IntPtr.Zero;',
+  '    uint sfgao = 0;',
+  '    int hr = SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out sfgao);',
+  '    if (hr != 0 || pidl == IntPtr.Zero) return hr != 0 ? hr : -1;',
+  '    try {',
+  '      return SHOpenFolderAndSelectItems(pidl, 0, IntPtr.Zero, 0);',
+  '    } finally {',
+  '      CoTaskMemFree(pidl);',
+  '    }',
+  '  }',
+  '  public static bool IsVisibleOnCurrentDesktop(IntPtr hWnd) {',
+  '    if (hWnd == IntPtr.Zero || !IsWindowVisible(hWnd)) return false;',
+  '    int cloaked = 0;',
+  '    if (DwmGetWindowAttribute(hWnd, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return false;',
+  '    return true;',
+  '  }',
+  '  public static Dictionary<long, string> SnapshotVisible() {',
+  '    var map = new Dictionary<long, string>();',
+  '    EnumWindows((hWnd, lParam) => {',
+  '      if (!IsVisibleOnCurrentDesktop(hWnd)) return true;',
+  '      int exStyle = GetWindowLong(hWnd, -20);',
+  '      if ((exStyle & 0x00000080) != 0) return true;',
+  '      int len = GetWindowTextLength(hWnd);',
+  '      if (len <= 0) return true;',
+  '      var sb = new StringBuilder(len + 1);',
+  '      GetWindowText(hWnd, sb, sb.Capacity);',
+  '      string title = sb.ToString();',
+  '      if (!string.IsNullOrWhiteSpace(title)) map[hWnd.ToInt64()] = title;',
+  '      return true;',
+  '    }, IntPtr.Zero);',
+  '    return map;',
+  '  }',
+  '  public static bool Promote(IntPtr target) {',
+  '    if (!IsVisibleOnCurrentDesktop(target)) return false;',
+  '    AllowSetForegroundWindow(-1);',
+  '    if (IsIconic(target)) ShowWindow(target, 9);',
+  '    IntPtr fg = GetForegroundWindow();',
+  '    if (fg == target) return true;',
+  '    uint dummy;',
+  '    uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;',
+  '    uint targetTid = GetWindowThreadProcessId(target, out dummy);',
+  '    bool attached = false;',
+  '    try {',
+  '      if (fgTid != 0 && targetTid != 0 && fgTid != targetTid) attached = AttachThreadInput(fgTid, targetTid, true);',
+  '      BringWindowToTop(target);',
+  '      SetForegroundWindow(target);',
+  '    } finally {',
+  '      if (attached) AttachThreadInput(fgTid, targetTid, false);',
+  '    }',
+  '    if (GetForegroundWindow() == target) return true;',
+  '    SetWindowPos(target, new IntPtr(-1), 0, 0, 0, 0, 0x0003);',
+  '    SetWindowPos(target, new IntPtr(-2), 0, 0, 0, 0, 0x0003);',
+  '    return SetForegroundWindow(target);',
+  '  }',
+  '}',
+].join('\n');
+
+const SFA_WIN32_DLL_NAME = `SfaWin32-${createHash('sha256').update(SFA_WIN32_CS).digest('hex').slice(0, 12)}.dll`;
+
+class ActionError extends Error {
+  constructor(code, message, target = undefined) {
+    super(message);
+    this.name = 'ActionError';
+    this.code = code;
+    if (target !== undefined) this.target = target;
+  }
+}
+
+function toFailureResult(error, fallbackTarget = undefined) {
+  if (error instanceof ActionError) {
+    return {
+      ok: false,
+      code: error.code,
+      error: error.message,
+      ...(error.target !== undefined
+        ? { target: error.target }
+        : fallbackTarget !== undefined
+          ? { target: fallbackTarget }
+          : {}),
+    };
+  }
+  const fsCode = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : '';
+  if (fsCode === 'ENOENT' || fsCode === 'ENOTDIR') {
+    return {
+      ok: false,
+      code: 'NOT_FOUND',
+      error: '文件或文件夹不存在（可能已被移动或删除）',
+      ...(fallbackTarget !== undefined ? { target: fallbackTarget } : {}),
+    };
+  }
+  if (fsCode === 'EACCES' || fsCode === 'EPERM') {
+    return {
+      ok: false,
+      code: 'PERMISSION_DENIED',
+      error: '没有权限访问该路径',
+      ...(fallbackTarget !== undefined ? { target: fallbackTarget } : {}),
+    };
+  }
+  return {
+    ok: false,
+    code: 'ACTION_FAILED',
+    error: error instanceof Error && error.message ? error.message : '操作失败',
+    ...(fallbackTarget !== undefined ? { target: fallbackTarget } : {}),
+  };
+}
+
+function stripWinExtendedPrefix(filePath) {
+  if (typeof filePath !== 'string') return '';
+  if (filePath.startsWith('\\\\?\\UNC\\')) return `\\\\${filePath.slice(8)}`;
+  if (filePath.startsWith('\\\\?\\')) return filePath.slice(4);
+  return filePath;
+}
 
 function execFileAsync(command, args, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
@@ -87,7 +229,7 @@ function powershellExe() {
 
 async function resolveTargetPath(rawPath, cwd) {
   if (typeof rawPath !== 'string' || !rawPath.trim() || CONTROL_CHAR_RE.test(rawPath)) {
-    throw new Error('无效的本地路径');
+    throw new ActionError('INVALID_PATH', '无效的本地路径');
   }
   let candidate = normalizeDisplayPath(rawPath, process.platform === 'win32');
   if (candidate.startsWith('~/') || candidate.startsWith('~\\')) {
@@ -97,34 +239,102 @@ async function resolveTargetPath(rawPath, cwd) {
     if (typeof cwd === 'string' && cwd.trim() && path.isAbsolute(cwd.trim())) {
       candidate = path.resolve(cwd.trim(), candidate);
     } else {
-      throw new Error('需要绝对路径或已知工作目录');
+      throw new ActionError('NEED_ABSOLUTE', '需要绝对路径或已知工作目录', candidate);
     }
   }
-  const info = await stat(candidate);
-  if (!info.isFile() && !info.isDirectory()) {
-    throw new Error('目标既不是文件也不是文件夹');
+  let info;
+  try {
+    info = await stat(candidate);
+  } catch (error) {
+    const code = error && typeof error === 'object' && typeof error.code === 'string' ? error.code : '';
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new ActionError('NOT_FOUND', '文件或文件夹不存在（可能已被移动或删除）', candidate);
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new ActionError('PERMISSION_DENIED', '没有权限访问该路径', candidate);
+    }
+    throw new ActionError(
+      'STAT_FAILED',
+      error instanceof Error && error.message ? error.message : '无法读取路径信息',
+      candidate,
+    );
   }
-  const resolved = await realpath(candidate).catch(() => candidate);
+  if (!info.isFile() && !info.isDirectory()) {
+    throw new ActionError('NOT_FILE_OR_DIR', '目标既不是文件也不是文件夹', candidate);
+  }
+  const resolvedRaw = await realpath(candidate).catch(() => candidate);
+  const resolved = process.platform === 'win32' ? stripWinExtendedPrefix(resolvedRaw) : resolvedRaw;
   return { target: resolved, isDir: info.isDirectory() };
 }
 
 /**
- * Build a self-contained Windows launcher + foreground promoter script.
+ * Build a self-contained Windows native Shell launcher + foreground handoff script.
  *
  * Why this exists:
- * 1. Passing `windowsHide: true` to `explorer.exe` causes Explorer to create invisible
- *    (`IsWindowVisible == false`) windows on Windows.
- * 2. Because the extension backend runs in a headless background Node process (and the
- *    host may even run elevated / High IL while Explorer & user apps run at Medium IL),
- *    Windows' UIPI & Foreground Lock otherwise trap newly opened or single-instance windows
- *    behind the host window.
- *
- * Launching via `explorer.exe` (with WindowStyle = Normal) or WMI `Win32_Process.Create`
- * (with `ShowWindow = SW_SHOWNORMAL`) keeps all launched apps completely outside the host's
- * Windows Job Object, while the promoter brings the new/updated window on the current
- * virtual desktop (`DWMWA_CLOAKED == 0`) cleanly to the foreground.
+ * 1. All Windows launches delegate directly to the user's running desktop shell (`Explorer.EXE`):
+ *    - `reveal`: `SHOpenFolderAndSelectItems` (`shell32.dll`)
+ *    - `folder`: `Shell.Application.Open` (`IShellDispatch`)
+ *    - `shell` (files, URLs, `.exe`, `.cmd`/`.bat`): `Shell.Application.ShellExecute` (`IShellDispatch2`)
+ *    This keeps every launched app cleanly outside the Host's Windows Job Object without
+ *    WMI `Win32_Process.Create`, Session 0 detours, or `/factory` Explorer ghost windows.
+ * 2. The tiny `SfaWin32` P/Invoke helper is compiled once into a versioned DLL cache
+ *    (`Add-Type -Path`) so subsequent clicks skip `csc.exe` completely.
+ * 3. When the focused desktop shell already called `AllowSetForegroundWindow(ASFW_ANY)`
+ *    (`foregroundGranted = true`), Windows natively brings the opened/activated app to
+ *    the foreground and this script exits immediately with zero promotion hacks. Only if
+ *    a stubborn single-instance app (or stock host without `allowForeground`) fails to
+ *    take foreground does the `AttachThreadInput + SetForegroundWindow` fallback run.
  */
-function buildWindowsLaunchScript({ mode, target, workDir = '', cmdLine = '', hints = [] }) {
+function buildWin32HelperLoadBlock(helperDllPath) {
+  const csBlock = [
+    '$sfaCs = @"',
+    SFA_WIN32_CS,
+    '"@',
+  ];
+  if (!helperDllPath) {
+    return [...csBlock, 'Add-Type -TypeDefinition $sfaCs'];
+  }
+  return [
+    `$dllPath = ${psSingleQuote(helperDllPath)}`,
+    'if (Test-Path -LiteralPath $dllPath) {',
+    '  try { Add-Type -Path $dllPath } catch {}',
+    '}',
+    "if (-not ('SfaWin32' -as [type])) {",
+    ...csBlock,
+    '  $tmpDll = "$dllPath.$PID.tmp.dll"',
+    '  try {',
+    '    Add-Type -TypeDefinition $sfaCs -OutputAssembly $tmpDll -ErrorAction Stop',
+    '    Move-Item -LiteralPath $tmpDll -Destination $dllPath -Force -ErrorAction SilentlyContinue',
+    '    if (Test-Path -LiteralPath $dllPath) { Add-Type -Path $dllPath }',
+    '    elseif (Test-Path -LiteralPath $tmpDll) { Add-Type -Path $tmpDll }',
+    '  } catch {',
+    '    Remove-Item -LiteralPath $tmpDll -Force -ErrorAction SilentlyContinue',
+    '  }',
+    "  if (-not ('SfaWin32' -as [type])) {",
+    '    Add-Type -TypeDefinition $sfaCs',
+    '  }',
+    '}',
+  ];
+}
+
+export function buildWindowsWarmHelperScript(helperDllPath) {
+  return [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    ...buildWin32HelperLoadBlock(helperDllPath),
+  ].join('\n');
+}
+
+export function buildWindowsLaunchScript({
+  mode,
+  target,
+  execFile = '',
+  execArgs = '',
+  workDir = '',
+  expectedFolder = '',
+  hints = [],
+  foregroundGranted = false,
+  helperDllPath = '',
+}) {
   const safeHints = hints
     .map((h) => String(h || '').trim())
     .filter((h) => h.length >= 2);
@@ -132,117 +342,85 @@ function buildWindowsLaunchScript({ mode, target, workDir = '', cmdLine = '', hi
     ? `@(${safeHints.map((h) => psSingleQuote(h)).join(', ')})`
     : '@()';
 
-  const wmiCommandLine =
-    mode === 'wmi'
-      ? cmdLine
-      : mode === 'reveal'
-        ? `"${explorerExe()}" /select,"${target}"`
-        : `"${explorerExe()}" "${target}"`;
+  const expectedFolderExpr = expectedFolder ? psSingleQuote(expectedFolder) : "''";
+  const promoteMinMs = foregroundGranted ? 450 : 0;
 
-  const wmiWorkDirExpr = mode === 'wmi' && workDir ? psSingleQuote(workDir) : '$null';
-
-  const launchBlock = [
-    `$cmdLine = ${psSingleQuote(wmiCommandLine)}`,
-    '$launched = $false',
-    'try {',
-    '  $si = ([wmiclass]"Win32_ProcessStartup").CreateInstance()',
-    '  $si.ShowWindow = [uint16]1',
-    `  $res = ([wmiclass]"Win32_Process").Create($cmdLine, ${wmiWorkDirExpr}, $si)`,
-    '  if ($res.ReturnValue -eq 0) { $launched = $true }',
-    '} catch {}',
-    'if (-not $launched) {',
-    mode === 'reveal'
-      ? `  [void][SfaWin32]::ShellExecute([IntPtr]::Zero, "open", ${psSingleQuote(explorerExe())}, ('/select,"' + ${psSingleQuote(target)} + '"'), $null, 1)`
-      : `  [void][SfaWin32]::ShellExecute([IntPtr]::Zero, "open", ${psSingleQuote(explorerExe())}, ('"' + ${psSingleQuote(target)} + '"'), $null, 1)`,
-    '}',
-  ];
+  let launchBlock;
+  if (mode === 'reveal') {
+    launchBlock = [
+      `$revealHr = [SfaWin32]::RevealItem(${psSingleQuote(target)})`,
+      'if ($revealHr -ne 0) {',
+      `  [void][SfaWin32]::ShellExecute([IntPtr]::Zero, "open", ${psSingleQuote(explorerExe())}, ('/select,"' + ${psSingleQuote(target)} + '"'), $null, 1)`,
+      '}',
+    ];
+  } else if (mode === 'folder') {
+    launchBlock = [
+      '$folderOpened = $false',
+      'try {',
+      '  $shellApp = New-Object -ComObject Shell.Application',
+      `  $shellApp.Open(${psSingleQuote(target)})`,
+      '  $folderOpened = $true',
+      '} catch {}',
+      'if (-not $folderOpened) {',
+      `  [void][SfaWin32]::ShellExecute([IntPtr]::Zero, "explore", ${psSingleQuote(target)}, $null, $null, 1)`,
+      '}',
+    ];
+  } else {
+    const fileToRun = execFile || target;
+    const argsToPass = execArgs || '';
+    const dirToUse = workDir || '';
+    launchBlock = [
+      '$launched = $false',
+      'try {',
+      '  $shellApp = New-Object -ComObject Shell.Application',
+      `  $shellApp.ShellExecute(${psSingleQuote(fileToRun)}, ${psSingleQuote(argsToPass)}, ${psSingleQuote(dirToUse)}, 'open', 1)`,
+      '  $launched = $true',
+      '} catch {}',
+      'if (-not $launched) {',
+      `  [void][SfaWin32]::ShellExecute([IntPtr]::Zero, "open", ${psSingleQuote(fileToRun)}, ${argsToPass ? psSingleQuote(argsToPass) : '$null'}, ${dirToUse ? psSingleQuote(dirToUse) : '$null'}, 1)`,
+      '}',
+    ];
+  }
 
   return [
     '$ErrorActionPreference = "SilentlyContinue"',
-    'Add-Type -TypeDefinition @"',
-    'using System;',
-    'using System.Collections.Generic;',
-    'using System.Runtime.InteropServices;',
-    'using System.Text;',
-    'public static class SfaWin32 {',
-    '  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);',
-    '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);',
-    '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
-    '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
-    '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
-    '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);',
-    '  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);',
-    '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);',
-    '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
-    '  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);',
-    '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);',
-    '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
-    '  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int dwProcessId);',
-    '  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);',
-    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);',
-    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);',
-    '  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();',
-    '  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);',
-    '  [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr ShellExecute(IntPtr hwnd, string lpOperation, string lpFile, string lpParameters, string lpDirectory, int nShowCmd);',
-    '  public static Dictionary<long, string> SnapshotVisible() {',
-    '    var map = new Dictionary<long, string>();',
-    '    EnumWindows((hWnd, lParam) => {',
-    '      if (!IsWindowVisible(hWnd)) return true;',
-    '      int exStyle = GetWindowLong(hWnd, -20);',
-    '      if ((exStyle & 0x00000080) != 0) return true;',
-    '      int cloaked = 0;',
-    '      if (DwmGetWindowAttribute(hWnd, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;',
-    '      int len = GetWindowTextLength(hWnd);',
-    '      if (len <= 0) return true;',
-    '      var sb = new StringBuilder(len + 1);',
-    '      GetWindowText(hWnd, sb, sb.Capacity);',
-    '      string title = sb.ToString();',
-    '      if (!string.IsNullOrWhiteSpace(title)) map[hWnd.ToInt64()] = title;',
-    '      return true;',
-    '    }, IntPtr.Zero);',
-    '    return map;',
-    '  }',
-    '  public static bool Promote(IntPtr target) {',
-    '    if (target == IntPtr.Zero) return false;',
-    '    AllowSetForegroundWindow(-1);',
-    '    if (IsIconic(target)) ShowWindow(target, 9);',
-    '    SwitchToThisWindow(target, true);',
-    '    if (GetForegroundWindow() == target) return true;',
-    '    IntPtr fg = GetForegroundWindow();',
-    '    uint dummy;',
-    '    uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;',
-    '    uint targetTid = GetWindowThreadProcessId(target, out dummy);',
-    '    bool attached = false;',
-    '    try {',
-    '      if (fgTid != 0 && targetTid != 0 && fgTid != targetTid) attached = AttachThreadInput(fgTid, targetTid, true);',
-    '      BringWindowToTop(target);',
-    '      ShowWindow(target, 5);',
-    '      SetForegroundWindow(target);',
-    '    } finally {',
-    '      if (attached) AttachThreadInput(fgTid, targetTid, false);',
-    '    }',
-    '    if (GetForegroundWindow() == target) return true;',
-    '    SetWindowPos(target, new IntPtr(-1), 0, 0, 0, 0, 0x0003);',
-    '    SetWindowPos(target, new IntPtr(-2), 0, 0, 0, 0, 0x0003);',
-    '    return SetForegroundWindow(target);',
-    '  }',
-    '}',
-    '"@',
+    ...buildWin32HelperLoadBlock(helperDllPath),
     '$fgBefore = [SfaWin32]::GetForegroundWindow()',
     '$fgBeforeVal = $fgBefore.ToInt64()',
     '$before = [SfaWin32]::SnapshotVisible()',
     `$hints = ${hintsArrayExpr}`,
+    `$expectedFolder = (${expectedFolderExpr}).TrimEnd('\\')`,
+    `$promoteMinMs = ${promoteMinMs}`,
     ...launchBlock,
     '$sw = [System.Diagnostics.Stopwatch]::StartNew()',
     'while ($sw.ElapsedMilliseconds -lt 2500) {',
-    '  Start-Sleep -Milliseconds 55',
+    '  Start-Sleep -Milliseconds 45',
     '  $curFg = [SfaWin32]::GetForegroundWindow()',
     '  if ($curFg -ne [IntPtr]::Zero -and $curFg.ToInt64() -ne $fgBeforeVal) { break }',
+    '  if ($sw.ElapsedMilliseconds -lt $promoteMinMs) { continue }',
     '  $now = [SfaWin32]::SnapshotVisible()',
     '  $cand = [IntPtr]::Zero',
     '  foreach ($kv in $now.GetEnumerator()) {',
     '    if ($kv.Key -eq $fgBeforeVal) { continue }',
     '    if (-not $before.ContainsKey($kv.Key)) { $cand = [IntPtr]$kv.Key; break }',
+    '  }',
+    '  if ($cand -eq [IntPtr]::Zero -and $expectedFolder -and $sw.ElapsedMilliseconds -ge 160) {',
+    '    try {',
+    '      $sh = New-Object -ComObject Shell.Application',
+    '      foreach ($w in $sh.Windows()) {',
+    '        $u = [string]$w.LocationURL',
+    '        if (-not $u) { continue }',
+    '        try {',
+    '          $loc = ([System.Uri]$u).LocalPath.TrimEnd("\\")',
+    '          if ($loc.Equals($expectedFolder, [System.StringComparison]::OrdinalIgnoreCase)) {',
+    '            $h = [IntPtr]([int64]$w.HWND)',
+    '            if ($h -ne [IntPtr]::Zero -and $h.ToInt64() -ne $fgBeforeVal -and [SfaWin32]::IsVisibleOnCurrentDesktop($h)) {',
+    '              $cand = $h; break',
+    '            }',
+    '          }',
+    '        } catch {}',
+    '      }',
+    '    } catch {}',
     '  }',
     '  if ($cand -eq [IntPtr]::Zero -and $sw.ElapsedMilliseconds -ge 300) {',
     '    foreach ($kv in $now.GetEnumerator()) {',
@@ -262,8 +440,10 @@ function buildWindowsLaunchScript({ mode, target, workDir = '', cmdLine = '', hi
     '    }',
     '  }',
     '  if ($cand -ne [IntPtr]::Zero) {',
-    '    Start-Sleep -Milliseconds 150',
-    '    if ([SfaWin32]::IsWindowVisible($cand)) {',
+    '    Start-Sleep -Milliseconds 60',
+    '    $curFg2 = [SfaWin32]::GetForegroundWindow()',
+    '    if ($curFg2 -ne [IntPtr]::Zero -and $curFg2.ToInt64() -ne $fgBeforeVal) { break }',
+    '    if ([SfaWin32]::IsVisibleOnCurrentDesktop($cand)) {',
     '      [void][SfaWin32]::Promote($cand)',
     '      break',
     '    }',
@@ -276,8 +456,9 @@ async function launchWindowsAndFocus(options) {
   const script = buildWindowsLaunchScript(options);
   // IMPORTANT: On Windows, `detached: true` + `windowsHide: true` causes PowerShell 5.1
   // to exit immediately with code 0 without executing any code. Using `detached: false`
-  // keeps PowerShell hidden and reliable, while WMI [wmiclass]"Win32_Process" launches
-  // explorer.exe / executables with ShowWindow=1 completely outside the Host's Job Object.
+  // keeps PowerShell hidden and reliable, while SHOpenFolderAndSelectItems /
+  // Shell.Application.Open / Shell.Application.ShellExecute delegate directly to
+  // Explorer.EXE outside the Host's Job Object.
   await spawnDetached(
     powershellExe(),
     ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encodePowerShell(script)],
@@ -285,10 +466,16 @@ async function launchWindowsAndFocus(options) {
   );
 }
 
-async function openTargetNative(target, isDir, action) {
+async function openTargetNative(
+  target,
+  isDir,
+  action,
+  { foregroundGranted = false, helperDllPath = '' } = {},
+) {
   if (process.platform === 'win32') {
     const base = path.win32.basename(target);
-    const parentName = path.win32.basename(path.win32.dirname(target));
+    const parentDir = path.win32.dirname(target);
+    const parentName = path.win32.basename(parentDir);
     const ext = getLowerExtension(target);
     const stem = ext && base.toLowerCase().endsWith(ext) ? base.slice(0, -ext.length) : base;
 
@@ -296,37 +483,45 @@ async function openTargetNative(target, isDir, action) {
       await launchWindowsAndFocus({
         mode: 'reveal',
         target,
+        expectedFolder: parentDir,
         hints: [parentName],
+        foregroundGranted,
+        helperDllPath,
       });
       return;
     }
     if (isDir) {
       await launchWindowsAndFocus({
-        mode: 'explorer',
+        mode: 'folder',
         target,
+        expectedFolder: target,
         hints: [base],
+        foregroundGranted,
+        helperDllPath,
       });
       return;
     }
-    if (DIRECT_WMI_EXTS.has(ext)) {
-      const workDir = path.win32.dirname(target);
-      const cmdLine =
-        ext === '.cmd' || ext === '.bat'
-          ? `"${cmdExe()}" /d /c ""${target}""`
-          : `"${target}"`;
+    if (DIRECT_EXEC_EXTS.has(ext)) {
+      const isBatch = ext === '.cmd' || ext === '.bat';
       await launchWindowsAndFocus({
-        mode: 'wmi',
+        mode: 'shell',
         target,
-        workDir,
-        cmdLine,
+        execFile: isBatch ? cmdExe() : target,
+        execArgs: isBatch ? `/d /c ""${target}""` : '',
+        workDir: parentDir,
         hints: [base, stem],
+        foregroundGranted,
+        helperDllPath,
       });
       return;
     }
     await launchWindowsAndFocus({
-      mode: 'explorer',
+      mode: 'shell',
       target,
+      execFile: target,
       hints: [base, stem],
+      foregroundGranted,
+      helperDllPath,
     });
     return;
   }
@@ -368,20 +563,41 @@ async function copyFileNative(target) {
   }
 
   const uri = `${toFileHref(target)}\n`;
-  await execFileAsync('sh', ['-c', 'command -v wl-copy >/dev/null && printf %s "$1" | wl-copy -t text/uri-list || printf %s "$1" | xclip -selection clipboard -t text/uri-list', '_', uri], 6000);
+  await execFileAsync(
+    'sh',
+    [
+      '-c',
+      'command -v wl-copy >/dev/null && printf %s "$1" | wl-copy -t text/uri-list || printf %s "$1" | xclip -selection clipboard -t text/uri-list',
+      '_',
+      uri,
+    ],
+    6000,
+  );
 }
 
-async function openUrlNative(rawUrl) {
+async function openUrlNative(rawUrl, { foregroundGranted = false, helperDllPath = '' } = {}) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 4096 || CONTROL_CHAR_RE.test(rawUrl)) {
-    throw new Error('无效的链接地址');
+    throw new ActionError('INVALID_URL', '无效的链接地址');
   }
-  const parsed = new URL(rawUrl.trim());
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new ActionError('INVALID_URL', '无效的链接地址');
+  }
   if (!ALLOWED_URL_SCHEMES.has(parsed.protocol)) {
-    throw new Error(`不支持的链接协议: ${parsed.protocol}`);
+    throw new ActionError('UNSUPPORTED_SCHEME', `不支持的链接协议: ${parsed.protocol}`);
   }
   const href = parsed.href.replaceAll('"', '%22');
   if (process.platform === 'win32') {
-    await launchWindowsAndFocus({ mode: 'explorer', target: href, hints: [] });
+    await launchWindowsAndFocus({
+      mode: 'shell',
+      target: href,
+      execFile: href,
+      hints: [],
+      foregroundGranted,
+      helperDllPath,
+    });
   } else if (process.platform === 'darwin') {
     await spawnDetached('/usr/bin/open', [href]);
   } else {
@@ -391,6 +607,25 @@ async function openUrlNative(rawUrl) {
 }
 
 export async function activate(ctx) {
+  const helperCacheDir =
+    process.platform === 'win32'
+      ? typeof ctx?.dataDir === 'string' && ctx.dataDir.trim()
+        ? ctx.dataDir.trim()
+        : os.tmpdir()
+      : '';
+  const helperDllPath = helperCacheDir ? path.win32.join(helperCacheDir, SFA_WIN32_DLL_NAME) : '';
+
+  // Pre-compile the small Win32 helper DLL once asynchronously on startup so even the
+  // very first click skips csc.exe compilation latency.
+  if (process.platform === 'win32' && helperDllPath && ctx?.dataDir && !existsSync(helperDllPath)) {
+    const warmScript = buildWindowsWarmHelperScript(helperDllPath);
+    void spawnDetached(
+      powershellExe(),
+      ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encodePowerShell(warmScript)],
+      { windowsHide: true, detached: false },
+    ).catch(() => {});
+  }
+
   const readCurrentSettings = async () => {
     try {
       const saved = await ctx.readSettings();
@@ -424,33 +659,57 @@ export async function activate(ctx) {
   });
 
   ctx.handle('inspectPath', async (params) => {
-    const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
-    const settings = await readCurrentSettings();
-    const decision = decideAction(target, isDir, settings);
-    return { ok: true, target, isDir, ...decision };
+    try {
+      const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
+      const settings = await readCurrentSettings();
+      const decision = decideAction(target, isDir, settings);
+      return { ok: true, target, isDir, ...decision };
+    } catch (error) {
+      return toFailureResult(error, typeof params?.path === 'string' ? params.path : undefined);
+    }
   });
 
   ctx.handle('openPath', async (params) => {
-    const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
-    const settings = await readCurrentSettings();
-    const explicit = params?.action === 'open' || params?.action === 'reveal' ? params.action : null;
-    const decision = decideAction(target, isDir, settings);
-    const effectiveAction = explicit || (decision.action === 'sidebar' ? 'open' : decision.action);
-    await openTargetNative(target, isDir, effectiveAction);
-    return {
-      ok: true,
-      target,
-      isDir,
-      action: effectiveAction,
-      category: decision.category,
-    };
+    try {
+      const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
+      const settings = await readCurrentSettings();
+      const explicit = params?.action === 'open' || params?.action === 'reveal' ? params.action : null;
+      const decision = decideAction(target, isDir, settings);
+      const effectiveAction = explicit || (decision.action === 'sidebar' ? 'open' : decision.action);
+      await openTargetNative(target, isDir, effectiveAction, {
+        foregroundGranted: params?.foregroundGranted === true,
+        helperDllPath,
+      });
+      return {
+        ok: true,
+        target,
+        isDir,
+        action: effectiveAction,
+        category: decision.category,
+      };
+    } catch (error) {
+      return toFailureResult(error, typeof params?.path === 'string' ? params.path : undefined);
+    }
   });
 
-  ctx.handle('openUrl', async (params) => openUrlNative(params?.url));
+  ctx.handle('openUrl', async (params) => {
+    try {
+      return await openUrlNative(params?.url, {
+        foregroundGranted: params?.foregroundGranted === true,
+        helperDllPath,
+      });
+    } catch (error) {
+      return toFailureResult(error);
+    }
+  });
 
   ctx.handle('copyFile', async (params) => {
-    const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
-    await copyFileNative(target);
-    return { ok: true, target, isDir };
+    try {
+      const { target, isDir } = await resolveTargetPath(params?.path, params?.cwd);
+      await copyFileNative(target);
+      return { ok: true, target, isDir };
+    } catch (error) {
+      return toFailureResult(error, typeof params?.path === 'string' ? params.path : undefined);
+    }
   });
 }

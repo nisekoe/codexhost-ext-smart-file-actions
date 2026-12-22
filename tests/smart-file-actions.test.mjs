@@ -11,6 +11,7 @@ import {
   parseFileHref,
   toFileHref,
 } from '../shared/rules.mjs';
+import { activate as activateBackend, buildWindowsLaunchScript } from '../backend/index.mjs';
 
 test('default routing matches user checklist across all categories', () => {
   const s = DEFAULT_SETTINGS;
@@ -146,4 +147,98 @@ test('copy expansion Scheme A (smart) & Scheme B (path-only) & file URL parsing'
     parseFileHref(toFileHref('/tmp/what?.txt'))?.path,
     '/tmp/what?.txt',
   );
+});
+
+test('backend returns structured failure results instead of throwing for missing/invalid paths and URLs', async () => {
+  const handlers = new Map();
+  await activateBackend({
+    readSettings: async () => ({}),
+    writeSettings: async () => {},
+    handle: (name, fn) => handlers.set(name, fn),
+  });
+
+  const missing = await handlers.get('openPath')({
+    path: 'C:\\definitely-does-not-exist-sfa-test\\pending.json',
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'NOT_FOUND');
+
+  const missingInspect = await handlers.get('inspectPath')({
+    path: 'C:\\definitely-does-not-exist-sfa-test\\pending.json',
+  });
+  assert.equal(missingInspect.ok, false);
+  assert.equal(missingInspect.code, 'NOT_FOUND');
+
+  const missingCopy = await handlers.get('copyFile')({
+    path: 'C:\\definitely-does-not-exist-sfa-test\\pending.json',
+  });
+  assert.equal(missingCopy.ok, false);
+  assert.equal(missingCopy.code, 'NOT_FOUND');
+
+  const badPath = await handlers.get('openPath')({ path: 'bad\u0000path.json' });
+  assert.equal(badPath.ok, false);
+  assert.equal(badPath.code, 'INVALID_PATH');
+
+  const relNoCwd = await handlers.get('openPath')({ path: 'relative/file.ts' });
+  assert.equal(relNoCwd.ok, false);
+  assert.equal(relNoCwd.code, 'NEED_ABSOLUTE');
+
+  const badUrl = await handlers.get('openUrl')({ url: 'javascript:alert(1)' });
+  assert.equal(badUrl.ok, false);
+  assert.equal(badUrl.code, 'UNSUPPORTED_SCHEME');
+});
+
+test('Windows launch script uses native Shell APIs, caches helper DLL, and honors foregroundGranted', () => {
+  const revealScript = buildWindowsLaunchScript({
+    mode: 'reveal',
+    target: 'C:\\workspace\\packages\\host-runtime\\src\\index.ts',
+    expectedFolder: 'C:\\workspace\\packages\\host-runtime\\src',
+    hints: ['src'],
+    foregroundGranted: true,
+    helperDllPath: 'C:\\data\\SfaWin32-test.dll',
+  });
+  assert.match(revealScript, /SHOpenFolderAndSelectItems/);
+  assert.match(revealScript, /RevealItem\('C:\\workspace\\packages\\host-runtime\\src\\index\.ts'\)/);
+  assert.match(revealScript, /Add-Type -Path \$dllPath/);
+  assert.match(revealScript, /\$promoteMinMs = 450/);
+  assert.doesNotMatch(revealScript, /SwitchToThisWindow/);
+  assert.doesNotMatch(revealScript, /Win32_ProcessStartup/);
+
+  const folderScript = buildWindowsLaunchScript({
+    mode: 'folder',
+    target: 'C:\\workspace\\packages\\host-runtime\\src',
+    expectedFolder: 'C:\\workspace\\packages\\host-runtime\\src',
+    hints: ['src'],
+  });
+  assert.match(folderScript, /Shell\.Application/);
+  assert.match(folderScript, /\$shellApp\.Open\('C:\\workspace\\packages\\host-runtime\\src'\)/);
+  assert.match(folderScript, /\$promoteMinMs = 0/);
+  assert.doesNotMatch(folderScript, /SwitchToThisWindow/);
+  assert.doesNotMatch(folderScript, /Win32_ProcessStartup/);
+
+  const mdScript = buildWindowsLaunchScript({
+    mode: 'shell',
+    target: 'C:\\workspace\\docs\\notes.md',
+    execFile: 'C:\\workspace\\docs\\notes.md',
+    hints: ['notes.md', 'notes'],
+    foregroundGranted: true,
+  });
+  assert.match(mdScript, /\$shellApp\.ShellExecute\('C:\\workspace\\docs\\notes\.md', '', '', 'open', 1\)/);
+  assert.doesNotMatch(mdScript, /SwitchToThisWindow/);
+  assert.doesNotMatch(mdScript, /Win32_ProcessStartup/);
+
+  const cmdScript = buildWindowsLaunchScript({
+    mode: 'shell',
+    target: 'C:\\workspace\\tools\\run.cmd',
+    execFile: 'C:\\Windows\\System32\\cmd.exe',
+    execArgs: '/d /c ""C:\\workspace\\tools\\run.cmd""',
+    workDir: 'C:\\workspace\\tools',
+    hints: ['run.cmd'],
+  });
+  assert.match(
+    cmdScript,
+    /\$shellApp\.ShellExecute\('C:\\Windows\\System32\\cmd\.exe', '\/d \/c ""C:\\workspace\\tools\\run\.cmd""', 'C:\\workspace\\tools', 'open', 1\)/,
+  );
+  assert.doesNotMatch(cmdScript, /Win32_ProcessStartup/);
+  assert.doesNotMatch(cmdScript, /SwitchToThisWindow/);
 });

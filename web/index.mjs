@@ -390,11 +390,46 @@ export function activate(api) {
     refreshSettingsViews();
   }
 
+  function formatBackendFailure(res, fallbackPath, fallbackZh, fallbackEn) {
+    const name = getBasename(res?.target || fallbackPath || '');
+    const suffix = name ? (zh ? `：${name}` : `: ${name}`) : '';
+    switch (res?.code) {
+      case 'NOT_FOUND':
+        return zh ? `文件不存在或已被移除${suffix}` : `File or folder not found${suffix}`;
+      case 'PERMISSION_DENIED':
+        return zh ? `无权限访问该路径${suffix}` : `Permission denied${suffix}`;
+      case 'INVALID_PATH':
+        return zh ? '无效的本地路径' : 'Invalid local path';
+      case 'NEED_ABSOLUTE':
+        return zh ? '需要绝对路径或已知工作目录' : 'Absolute path or workspace directory required';
+      case 'NOT_FILE_OR_DIR':
+        return zh ? `目标既不是文件也不是文件夹${suffix}` : `Target is not a file or folder${suffix}`;
+      case 'INVALID_URL':
+        return zh ? '无效的链接地址' : 'Invalid URL';
+      case 'UNSUPPORTED_SCHEME':
+        return zh ? '不支持的链接协议' : 'Unsupported URL protocol';
+      default:
+        return res?.error || (zh ? fallbackZh : fallbackEn);
+    }
+  }
+
+  async function requestDesktopForegroundGrant() {
+    try {
+      const fn = window.__codexhostWindows?.allowForeground;
+      if (typeof fn !== 'function') return false;
+      return Boolean(await fn());
+    } catch {
+      return false;
+    }
+  }
+
   async function runFileAction(target, explicitAction) {
+    const foregroundGranted = await requestDesktopForegroundGrant();
     const payload = { path: target.path };
     if (explicitAction === 'open' || explicitAction === 'reveal') {
       payload.action = explicitAction;
     }
+    if (foregroundGranted) payload.foregroundGranted = true;
     const cwd = findActiveCwd();
     if (cwd) payload.cwd = cwd;
     try {
@@ -406,6 +441,8 @@ export function activate(api) {
         } else {
           showToast(zh ? `已打开：${name}` : `Opened: ${name}`, 'ok');
         }
+      } else {
+        showToast(formatBackendFailure(res, target.path, '打开失败', 'Failed to open'), 'error');
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : zh ? '打开失败' : 'Failed to open', 'error');
@@ -418,7 +455,13 @@ export function activate(api) {
     if (target.kind === 'url') {
       if (itemId === 'open-url') {
         try {
-          await api.backend.invoke('openUrl', { url: target.url });
+          const foregroundGranted = await requestDesktopForegroundGrant();
+          const payload = { url: target.url };
+          if (foregroundGranted) payload.foregroundGranted = true;
+          const res = await api.backend.invoke('openUrl', payload);
+          if (res && res.ok === false) {
+            showToast(formatBackendFailure(res, target.url, '打开链接失败', 'Failed to open URL'), 'error');
+          }
         } catch {
           window.open(target.url, '_blank', 'noopener,noreferrer');
         }
@@ -445,6 +488,8 @@ export function activate(api) {
             zh ? `已复制文件：${getBasename(res.target || target.path)}` : `File copied: ${getBasename(res.target || target.path)}`,
             'ok',
           );
+        } else {
+          showToast(formatBackendFailure(res, target.path, '复制文件失败', 'Failed to copy file'), 'error');
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : zh ? '复制文件失败' : 'Failed to copy file', 'error');
@@ -554,9 +599,19 @@ export function activate(api) {
       event.stopPropagation();
       event.stopImmediatePropagation();
       closeMenu();
-      void api.backend.invoke('openUrl', { url: target.url }).catch(() => {
-        window.open(target.url, '_blank', 'noopener,noreferrer');
-      });
+      void (async () => {
+        try {
+          const foregroundGranted = await requestDesktopForegroundGrant();
+          const payload = { url: target.url };
+          if (foregroundGranted) payload.foregroundGranted = true;
+          const res = await api.backend.invoke('openUrl', payload);
+          if (res && res.ok === false) {
+            showToast(formatBackendFailure(res, target.url, '打开链接失败', 'Failed to open URL'), 'error');
+          }
+        } catch {
+          window.open(target.url, '_blank', 'noopener,noreferrer');
+        }
+      })();
       return;
     }
 
